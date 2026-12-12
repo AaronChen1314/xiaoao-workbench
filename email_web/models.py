@@ -604,6 +604,16 @@ class AssistantMessage(db.Model):
     )
 
 
+class AssistantProviderSettings(db.Model):
+    """Provider settings for the portable workbench's web assistant."""
+    __tablename__ = "assistant_provider_settings"
+
+    kind = db.Column(db.String(12), primary_key=True)
+    base_url = db.Column(db.String(2048), nullable=False)
+    model = db.Column(db.String(255), nullable=False)
+    encrypted_api_key = db.Column(db.Text, nullable=False, default="")
+
+
 class AssistantActionRequest(db.Model):
     """Single-use confirmation envelope for web assistant meeting actions."""
     __tablename__ = "assistant_action_requests"

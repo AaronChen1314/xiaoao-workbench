@@ -168,6 +168,8 @@ def _notification_router():
 
 
 def _llm_config() -> dict:
+    if saved := _saved_provider_config("llm"):
+        return saved
     base_url = (
         os.environ.get("WEB_ASSISTANT_LLM_BASE_URL")
         or os.environ.get("MEETING_LLM_BASE_URL")
@@ -195,6 +197,8 @@ def _llm_config() -> dict:
 
 
 def _stt_config() -> dict:
+    if saved := _saved_provider_config("stt"):
+        return saved
     base_url = (
         os.environ.get("WEB_ASSISTANT_STT_BASE_URL")
         or os.environ.get("MEETING_STT_BASE_URL")
@@ -218,6 +222,22 @@ def _stt_config() -> dict:
         "base_url": base_url.rstrip("/"),
         "api_key": api_key,
         "model": model,
+    }
+
+
+def _saved_provider_config(kind):
+    if not current_app.config.get("XIAOAO_WINDOWS_LOCAL"):
+        return None
+    m = _models()
+    provider = m.db.session.get(m.AssistantProviderSettings, kind)
+    if provider is None:
+        return None
+    return {
+        "configured": True,
+        "base_url": provider.base_url,
+        "api_key": m.decrypt_secret(provider.encrypted_api_key),
+        "model": provider.model,
+        "saved_locally": True,
     }
 
 
@@ -437,8 +457,11 @@ def _call_llm_completion(cfg: dict, messages: list[dict]) -> dict:
         headers=headers,
         json=payload,
         timeout=(3, 25),
+        **({"allow_redirects": False} if cfg.get("saved_locally") else {}),
     )
     resp.raise_for_status()
+    if cfg.get("saved_locally") and resp.is_redirect:
+        raise requests.HTTPError("Model endpoint redirected")
     return resp.json()
 
 
@@ -867,8 +890,11 @@ def register(app, api: dict):
                 data={"model": cfg["model"]},
                 files={"file": (filename, payload, mimetype)},
                 timeout=(3, 25),
+                **({"allow_redirects": False} if cfg.get("saved_locally") else {}),
             )
             resp.raise_for_status()
+            if cfg.get("saved_locally") and resp.is_redirect:
+                raise requests.HTTPError("Transcription endpoint redirected")
             parsed = resp.json() if resp.content else {}
             text = str(parsed.get("text") or "").strip()
             try:

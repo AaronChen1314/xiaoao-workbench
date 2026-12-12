@@ -63,6 +63,10 @@
       {% else %}
       <article class="wh-card"><div><h3>QQ 小奥同学</h3><p>尚未启用 QQ 网关。</p></div></article>
       {% endif %}
+      <a class="wh-card" href="{{ url_for('assistant_admin.page', _anchor='web-provider-settings') }}">
+        <div><h3>网页小奥</h3><p>配置并测试自己的对话模型，按需接入语音识别。</p></div>
+        <span class="wh-card-cta">管理模型服务 →</span>
+      </a>
     </div>
   </section>
   {% endif %}

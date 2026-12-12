@@ -1,15 +1,61 @@
 """Exercise Windows setup in Edge against a source tree or extracted package."""
 import argparse
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
 import secrets
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 import time
+from urllib.parse import urljoin
 from urllib.request import urlopen
 
 from playwright.sync_api import expect, sync_playwright
+
+
+class ModelFixture(BaseHTTPRequestHandler):
+    calls = []
+
+    def do_POST(self):
+        payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.calls.append((self.path, self.headers.get("Authorization"), payload["model"]))
+        response = b'{"choices":[{"message":{"content":"OK"}}]}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(response)))
+        self.end_headers()
+        self.wfile.write(response)
+
+
+def verify_model_settings(page):
+    page.get_by_role("link", name="管理模型服务", exact=False).click()
+    settings = page.get_by_role("form", name="对话模型")
+    with HTTPServer(("127.0.0.1", 0), ModelFixture) as fixture:
+        thread = Thread(target=fixture.serve_forever)
+        thread.start()
+        try:
+            base_url = f"http://127.0.0.1:{fixture.server_port}/v1"
+            key = "test-only-browser-model"
+            settings.get_by_label("接口地址").fill(base_url)
+            settings.get_by_label("模型名称").fill("test-chat")
+            key_field = settings.get_by_label("API Key", exact=True)
+            key_field.fill(key)
+            settings.get_by_role("button", name="保存对话模型").click()
+            expect(key_field).to_have_value("")
+            expect(key_field).to_have_attribute("placeholder", "已保存，留空保留")
+            settings.get_by_role("button", name="测试已保存配置").click()
+            expect(page.get_by_text("对话模型已返回测试回复。", exact=True)).to_be_visible()
+            assert ModelFixture.calls[-1] == ("/v1/chat/completions", f"Bearer {key}", "test-chat")
+            assert key not in page.content()
+            csrf = page.locator('meta[name="csrf-token"]').get_attribute("content")
+            chat = page.request.post(urljoin(page.url, "/api/assistant/chat"), headers={"X-CSRFToken": csrf},
+                                     data={"message": "请用一句话介绍土星。"})
+            assert chat.ok and chat.json()["reply"] == "OK", (chat.status, chat.json())
+        finally:
+            fixture.shutdown()
+            thread.join(timeout=5)
 
 
 def wait_for_state(process, path):
@@ -19,6 +65,14 @@ def wait_for_state(process, path):
             raise RuntimeError("Workbench did not start")
         time.sleep(0.1)
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def login_admin(page, address, password):
+    page.goto(address + "/login")
+    page.get_by_label("账号", exact=True).fill("admin")
+    page.get_by_label("密码", exact=True).fill(password)
+    page.get_by_role("button", name="登录并继续").click()
+    page.wait_for_url(address + "/")
 
 
 def run(root, screenshots):
@@ -63,11 +117,9 @@ def run(root, screenshots):
                 page.get_by_label("确认密码").fill(password)
                 create.click()
                 page.wait_for_url("**/login")
-                page.get_by_label("账号", exact=True).fill("admin")
-                page.get_by_label("密码", exact=True).fill(password)
-                page.get_by_role("button", name="登录并继续").click()
-                page.wait_for_url(address + "/")
+                login_admin(page, address, password)
                 expect(page.get_by_role("heading", name="接入服务")).to_be_visible()
+                verify_model_settings(page)
                 members = page.goto(address + "/admin/members")
                 assert members.status == 200 and page.url.endswith("/admin/members"), page.url
                 browser.close()
@@ -81,11 +133,24 @@ def run(root, screenshots):
         state_file.unlink(missing_ok=True)
         process = subprocess.Popen(args, cwd=root)
         try:
-            assert wait_for_state(process, state_file)["setup_required"] is False
+            state = wait_for_state(process, state_file)
+            assert state["setup_required"] is False
+            address = f"http://127.0.0.1:{state['port']}"
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(channel="msedge", headless=True)
+                page = browser.new_page()
+                login_admin(page, address, password)
+                page.get_by_role("link", name="管理模型服务", exact=False).click()
+                settings = page.get_by_role("form", name="对话模型")
+                expect(settings.get_by_label("模型名称")).to_have_value("test-chat")
+                expect(settings.get_by_label("API Key", exact=True)).to_have_attribute(
+                    "placeholder", "已保存，留空保留",
+                )
+                browser.close()
         finally:
             process.terminate()
             process.wait(timeout=8)
-    print("Windows setup, second launch, administrator login and restart passed")
+    print("Windows setup, second launch, administrator login, model settings and restart passed")
 
 
 if __name__ == "__main__":

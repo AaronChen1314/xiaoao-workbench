@@ -21,6 +21,53 @@ with patch.dict(os.environ, {
 
 
 class QQMemberInvitationTest(unittest.TestCase):
+    def test_portable_assistant_provider_uses_existing_chat_transport(self):
+        with app.app_context():
+            admin = models.User.query.filter_by(role="system_admin").one()
+            member = models.User(username="model-member", role="user")
+            member.set_password("test-only-password")
+            models.db.session.add(member)
+            models.db.session.commit()
+            admin_identity, member_identity = admin.get_id(), member.get_id()
+
+        def sign_in(client, identity):
+            with client.session_transaction() as session:
+                session["_user_id"] = identity
+                session["_fresh"] = True
+
+        client = app.test_client()
+        route = "/admin/assistant-hub/provider/llm"
+        settings = {"action": "save", "base_url": "https://model.example.com/v1",
+                    "model": "chat-test", "api_key": "test-only-model-key"}
+        with patch.dict(app.config, XIAOAO_WINDOWS_LOCAL=True, TESTING=True, WTF_CSRF_ENABLED=False):
+            sign_in(client, member_identity)
+            self.assertEqual(client.post(route, data=settings).status_code, 403)
+            sign_in(client, admin_identity)
+            self.assertEqual(client.post(route, data={**settings, "base_url": "https://x@y.example"}).status_code, 303)
+            with app.app_context():
+                self.assertIsNone(models.db.session.get(models.AssistantProviderSettings, "llm"))
+            self.assertEqual(client.post(route, data=settings).status_code, 303)
+            with app.app_context():
+                stored = models.db.session.get(models.AssistantProviderSettings, "llm")
+                self.assertNotIn(settings["api_key"], stored.encrypted_api_key)
+                self.assertEqual(models.decrypt_secret(stored.encrypted_api_key), settings["api_key"])
+            page = client.get("/admin/assistant-hub")
+            self.assertEqual(page.status_code, 200)
+            self.assertNotIn(settings["api_key"], page.get_data(as_text=True))
+            client.post(route, data={**settings, "base_url": "https://changed.example/v1", "api_key": ""})
+            with patch("assistant_web.requests.post") as outbound:
+                response = outbound.return_value
+                response.is_redirect = False
+                response.json.return_value = {"choices": [{"message": {"content": "OK"}}]}
+                self.assertEqual(client.post(route, data={"action": "test"}).status_code, 303)
+                outbound.assert_called_once()
+                self.assertEqual(outbound.call_args.args[0], settings["base_url"] + "/chat/completions")
+                self.assertEqual(outbound.call_args.kwargs["headers"]["Authorization"], "Bearer " + settings["api_key"])
+                self.assertFalse(outbound.call_args.kwargs["allow_redirects"])
+            self.assertEqual(client.post(route, data={"action": "reset"}).status_code, 303)
+            with app.app_context():
+                self.assertIsNone(models.db.session.get(models.AssistantProviderSettings, "llm"))
+
     def test_mail_extraction_and_revocation_with_pop_transport(self):
         app.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
         client = app.test_client()

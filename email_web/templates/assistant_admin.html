@@ -34,6 +34,7 @@
   .ah-form-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--site-text, #1d1d1f); margin: 0; }
   .ah-form-grid .ah-wide { grid-column: 1 / -1; }
   .ah-form-grid .form-control { width: 100%; box-sizing: border-box; }
+  .ah-form-grid .ah-checkbox { display: inline-flex; flex-direction: row; align-items: center; }
   .ah-form-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .ah-row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
   .ah-table td { overflow-wrap: anywhere; vertical-align: top; }
@@ -72,6 +73,36 @@
     <span class="hint" id="ah-generated-at"></span>
   </div>
   <p id="ah-status" class="ah-status" role="status" aria-live="polite"></p>
+
+  {% if local_providers %}
+  <section class="section-box" id="web-provider-settings" aria-labelledby="web-provider-heading">
+    <h3 id="web-provider-heading">网页小奥的模型服务</h3>
+    <p class="hint">使用你自己的 OpenAI 兼容接口。保存后立即生效。这里的设置用于网页对话和录音转写。</p>
+    {% for kind, label, provider in local_providers %}
+    <h4 class="ah-subhead" id="provider-{{ kind }}">{{ label }}</h4>
+    <form class="ah-form-grid" method="post" action="{{ url_for('assistant_admin.save_provider', kind=kind) }}" aria-labelledby="provider-{{ kind }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label>接口地址
+        <input class="form-control" name="base_url" type="url" required maxlength="2048" value="{{ provider.base_url if provider else '' }}" placeholder="https://api.example.com/v1" spellcheck="false">
+      </label>
+      <label>模型名称
+        <input class="form-control" name="model" required maxlength="255" value="{{ provider.model if provider else '' }}" spellcheck="false">
+      </label>
+      <label>API Key
+        <input class="form-control" name="api_key" type="password" maxlength="4096" autocomplete="new-password" placeholder="{{ '已保存，留空保留' if provider and provider.encrypted_api_key else '由模型服务商提供' }}">
+      </label>
+      {% if provider and provider.encrypted_api_key %}
+      <div class="ah-wide"><label class="ah-checkbox"><input type="checkbox" name="clear_key" value="1">保存时清除原 API Key</label></div>
+      {% endif %}
+      <div class="ah-wide ah-form-actions">
+        <button class="btn btn-sm" type="submit" name="action" value="save">保存{{ label }}</button>
+        {% if kind == 'llm' %}<button class="btn btn-sm btn-outline" type="submit" name="action" value="test" formnovalidate>测试已保存配置</button>{% endif %}
+        {% if provider %}<button class="btn btn-sm btn-outline" type="submit" name="action" value="reset" formnovalidate>恢复启动配置</button>{% endif %}
+      </div>
+    </form>
+    {% endfor %}
+  </section>
+  {% endif %}
 
   <!-- 分区 1：核心指标卡 + QQ 20 人配额水位 -->
   <section class="section-box" id="ah-section-overview">

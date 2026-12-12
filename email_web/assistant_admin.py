@@ -14,10 +14,13 @@ import os
 import re
 from datetime import datetime, timedelta
 from functools import wraps
+from urllib.parse import urlsplit
 
-from flask import Blueprint, abort, current_app, jsonify, make_response, render_template, request
+import requests
+from flask import Blueprint, abort, current_app, flash, jsonify, make_response, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
 ALLOWED_CHANNEL_TYPES = frozenset({"qqbot", "wecom", "feishu", "dingtalk", "telegram", "custom"})
@@ -26,6 +29,39 @@ ALLOWED_BINDING_STATUSES = frozenset({"active", "pending", "revoked"})
 DEFAULT_QQ_QUOTA = 20
 MAX_CREDENTIALS_BYTES = 16384
 _BOT_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,80}$")
+_PROVIDER_LABELS = {"llm": "对话模型", "stt": "语音识别"}
+
+
+def _provider_fields(form):
+    base_url = form.get("base_url", "").strip().rstrip("/")
+    model = form.get("model", "").strip()
+    api_key = form.get("api_key", "").strip()
+    try:
+        url = urlsplit(base_url)
+        _ = url.port
+        if not url.hostname or any((url.username, url.password, url.query, url.fragment)):
+            return None
+        if url.scheme != "https" and not (url.scheme == "http" and url.hostname in {"localhost", "127.0.0.1", "::1"}):
+            return None
+    except ValueError:
+        return None
+    if not model or len(model) > 255 or len(base_url) > 2048 or len(api_key) > 4096:
+        return None
+    if "\\" in base_url or any(ch.isspace() for ch in base_url):
+        return None
+    if any(_has_control_chars(item) for item in (base_url, model, api_key)):
+        return None
+    return base_url, model, api_key
+
+
+def _check_chat_provider(provider):
+    from assistant_web import _call_llm_completion
+
+    try:
+        response = _call_llm_completion(provider, [{"role": "user", "content": "Reply with OK."}])
+        return bool(response.get("choices"))
+    except (requests.RequestException, ValueError, AttributeError):
+        return False
 
 
 def _models():
@@ -513,10 +549,72 @@ def create_blueprint(limiter) -> Blueprint:
                 qq_assistant_enabled=bool(current_app.config.get("QQ_ASSISTANT_ENABLED", False)),
                 web_assistant_enabled=bool(current_app.config.get("WEB_ASSISTANT_ENABLED", True)),
                 web_push_enabled=bool(current_app.config.get("WEB_PUSH_ENABLED", True)),
+                local_providers=([
+                    (kind, label, _models().db.session.get(_models().AssistantProviderSettings, kind))
+                    for kind, label in _PROVIDER_LABELS.items()
+                ] if current_app.config.get("XIAOAO_WINDOWS_LOCAL") else []),
             )
         )
         resp.headers["Cache-Control"] = "private, no-store"
         return resp
+
+    @bp.post("/admin/assistant-hub/provider/<kind>")
+    @login_required
+    @limiter.limit("12 per minute")
+    def save_provider(kind):
+        if not current_app.config.get("XIAOAO_WINDOWS_LOCAL") or kind not in _PROVIDER_LABELS:
+            abort(404)
+        if not current_user.is_system_admin:
+            abort(403)
+        m = _models()
+        row = m.db.session.get(m.AssistantProviderSettings, kind)
+        action = request.form.get("action")
+        if action == "reset":
+            if row:
+                m.db.session.delete(row)
+                m.db.session.commit()
+            flash("已恢复启动配置。", "success")
+        elif action == "test" and kind == "llm":
+            from assistant_web import _llm_config
+
+            config = _llm_config()
+            if not config["configured"]:
+                flash("请先保存对话模型设置。", "danger")
+            else:
+                m.db.session.remove()
+                if _check_chat_provider(config):
+                    flash("对话模型已返回测试回复。", "success")
+                else:
+                    flash("对话测试失败，请核对接口地址、模型名称和 API Key。", "danger")
+        elif action == "save":
+            values = _provider_fields(request.form)
+            if values is None:
+                flash("请输入有效的 HTTPS 接口地址与模型名称。本机接口也支持 HTTP。", "danger")
+            else:
+                base_url, model, api_key = values
+                clear_key = request.form.get("clear_key") == "1"
+                if row and row.encrypted_api_key and row.base_url != base_url and not (api_key or clear_key):
+                    flash("更换接口地址时，请填写新 API Key 或勾选清除。", "danger")
+                else:
+                    encrypted_key = row.encrypted_api_key if row else ""
+                    if api_key or clear_key:
+                        encrypted_key = m.encrypt_secret(api_key) if api_key else ""
+                    values = {"base_url": base_url, "model": model, "encrypted_api_key": encrypted_key}
+                    if row is None:
+                        m.db.session.add(m.AssistantProviderSettings(kind=kind, **values))
+                    else:
+                        # Write the endpoint and its key as a pair, including unchanged fields.
+                        m.AssistantProviderSettings.query.filter_by(kind=kind).update(values)
+                    try:
+                        m.db.session.commit()
+                    except IntegrityError:
+                        m.db.session.rollback()
+                        flash("设置刚被更新，请重新提交。", "danger")
+                    else:
+                        flash("设置已保存。", "success")
+        else:
+            abort(400)
+        return redirect(url_for(".page", _anchor="web-provider-settings"), code=303)
 
     @bp.get("/api/admin/assistant/overview")
     @_require_system_admin_api
