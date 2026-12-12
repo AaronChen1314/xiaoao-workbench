@@ -4,6 +4,10 @@
 
 ## 一句话部署
 
+从下载、首次登录到配置及真实链路验收，见 [Windows 部署手册](docs/WINDOWS_DEPLOYMENT.md)。
+
+后续维护和故障修复，见 [目标、技术路径与 Agent 接手指南](docs/MAINTAINER_HANDOFF.md)。
+
 正式发布后，将 [部署技能](skills/xiaoao-windows-deploy/SKILL.md) 加载到支持本机执行的 Codex，再输入：
 
 > 在这台 Windows 上部署小奥工作台，用我自己的账号和 API。
