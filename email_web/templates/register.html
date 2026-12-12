@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+{% block title %}管理员注册 · 小奥工作台{% endblock %}
+{% block content %}
+<div class="glass-panel auth-card register-card">
+  <h2>新增管理员</h2>
+  <p class="subtitle">仅系统管理员可以创建管理员账号。</p>
+  <p class="subtitle">管理员必须设置初始密码，登录后可在个人中心修改。</p>
+  <form method="POST" action="{{ url_for('register') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-group"><label>账号</label><input name="username" class="form-control" placeholder="请输入管理员账号" required autocomplete="username"></div>
+    <div class="form-group">
+      <label>设置密码（必填）</label>
+      <div class="password-field">
+        <input type="password" name="password" class="form-control" required placeholder="请输入初始密码" autocomplete="new-password">
+        <button type="button" class="password-toggle" aria-label="显示密码">◎</button>
+      </div>
+    </div>
+    <div class="form-group">
+      <label>再次输入密码（必填）</label>
+      <div class="password-field">
+        <input type="password" name="confirm_password" class="form-control" required placeholder="再次输入上面的密码" autocomplete="new-password">
+        <button type="button" class="password-toggle" aria-label="显示密码">◎</button>
+      </div>
+    </div>
+    <div class="form-group"><label>姓名备注</label><input name="display_name" class="form-control" placeholder="例如：雷雨"></div>
+    <div class="form-group"><label>说明</label><input name="note" class="form-control" placeholder="可填写分组、用途或联系方式"></div>
+    <div class="register-actions">
+      <button type="submit" class="btn">注册管理员</button>
+      <button type="button" class="btn btn-outline" onclick="openFlowModal()">查看操作流程</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal-backdrop hidden" id="flow-modal">
+  <div class="modal-card flow-modal-card">
+    <button type="button" class="modal-close" onclick="closeFlowModal()">x</button>
+    <h3>管理员常用操作流程</h3>
+    <div class="flow-steps">
+      <section><h4>获取 QQ 邮箱授权码</h4><p>进入 QQ 邮箱网页版，打开“设置 - 账号”，开启 POP3/SMTP 服务，按页面提示验证后生成授权码。</p></section>
+      <section><h4>新增邮箱</h4><p>登录管理后台，在“邮箱管理”中填写邮箱备注、QQ 邮箱地址和授权码，保存后可先点击测试。</p></section>
+      <section><h4>新增普通用户</h4><p>在“用户管理”中输入普通用户账号和备注，勾选允许使用的邮箱后提交。</p></section>
+      <section><h4>分配邮箱权限</h4><p>在用户列表点击“权限”，调整该用户可见的邮箱；系统管理员可以管理所有管理员、用户和邮箱。</p></section>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const flowModal = document.getElementById('flow-modal');
+  function openFlowModal() { flowModal.classList.remove('hidden'); }
+  function closeFlowModal() { flowModal.classList.add('hidden'); }
+  flowModal.addEventListener('click', event => { if (event.target === flowModal) closeFlowModal(); });
+</script>
+{% endblock %}

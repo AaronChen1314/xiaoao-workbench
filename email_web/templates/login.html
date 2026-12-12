@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% block title %}登录 · 邮件与会议工作台{% endblock %}
+{% block content %}
+<div class="glass-panel auth-card">
+  {% if show_first_login_notice %}
+  <h2>建议设置登录密码</h2>
+  <p class="hint">你的账号还未设置密码。你可以现在设置，也可以继续免密登录。</p>
+  <form method="post" action="{{ url_for('login', next=next_path) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="keep_passwordless">
+    <button class="btn" type="submit">继续免密登录</button>
+  </form>
+  <p><a href="{{ url_for('account') }}">去个人中心设置密码</a></p>
+  {% else %}
+  <h2>邮件与会议工作台</h2>
+  <form id="login-form" data-login-mode-url="{{ url_for('api_is_admin') }}" data-allow-passwordless="{{ 'true' if allow_passwordless_user_login else 'false' }}" method="POST" action="{{ url_for('login', next=next_path) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="form-group">
+      <label for="username">账号</label>
+      <input type="text" id="username" name="username" class="form-control" placeholder="请输入账号" required autocomplete="username">
+    </div>
+    <div class="form-group password-wrap visible" id="password-wrap">
+      <label for="password">密码</label>
+      <div class="password-field">
+        <input type="password" id="password" name="password" class="form-control" placeholder="{{ '未设置密码的普通用户可留空' if allow_passwordless_user_login else '请输入密码' }}" {% if not allow_passwordless_user_login %}required{% endif %} autocomplete="current-password">
+        <button type="button" class="password-toggle" aria-label="显示密码">◎</button>
+      </div>
+    </div>
+    <p class="hint" id="account-hint" role="status" aria-live="polite" style="display:none;"></p>
+    <button type="submit" class="btn">登录并继续</button>
+    <p class="hint">忘记密码？请联系管理员核实身份并获取一次性密码重置链接。</p>
+  </form>
+  {% if allow_passwordless_user_login %}
+  <p class="hint">未设置密码的普通用户可只填账号登录。管理员和已设置密码的用户需要填写密码。</p>
+  {% else %}
+  <p class="hint">首次使用：请向管理员领取一次性激活链接，或<a href="{{ url_for('signup') }}">自助注册账号</a>。</p>
+  {% endif %}
+  <p class="hint" style="margin-top:8px;">还没有账号？<a href="{{ url_for('signup', next=next_path) }}">立即注册（普通用户 / 申请创建团队）</a></p>
+  <p class="developer-note">小奥工作台</p>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='login.js') }}?v=account-mode-1" defer></script>
+{% endblock %}

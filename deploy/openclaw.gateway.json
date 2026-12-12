@@ -1,0 +1,75 @@
+{
+  "gateway": {
+    "mode": "local", "bind": "loopback", "port": 18789,
+    "auth": { "mode": "token", "token": "${OPENCLAW_GATEWAY_TOKEN}" },
+    "controlUi": { "enabled": false }
+  },
+  "session": { "dmScope": "per-account-channel-peer", "groupScope": "per-group" },
+  "agents": {
+    "ownership": "explicit",
+    "defaults": {
+      "model": { "primary": "meeting-provider/${MEETING_LLM_MODEL}" },
+      "systemAgent": { "agentId": "meeting-assistant" },
+      "skills": ["qq-meeting-assistant"],
+      "skipBootstrap": true,
+      "userTimezone": "Asia/Shanghai",
+      "timeoutSeconds": 90,
+      "maxConcurrent": 2,
+      "heartbeat": { "every": "0m" }
+    },
+    "entries": {
+      "meeting-assistant": {
+        "workspace": "/var/lib/openclaw/meeting-workspace",
+        "memory": { "search": { "enabled": false } },
+        "tools": {
+          "allow": ["qq_meeting_assistant"],
+          "deny": ["group:fs", "group:runtime", "group:sessions", "group:memory", "gateway", "message", "cron", "browser", "qqbot_platform_api", "qqbot_remind", "plugins"]
+        }
+      }
+    }
+  },
+  "bindings": [{ "agentId": "meeting-assistant", "match": { "channel": "qqbot", "accountId": "default" } }],
+  "models": {
+    "mode": "merge",
+    "providers": {
+      "meeting-provider": {
+        "baseUrl": "${MEETING_LLM_BASE_URL}", "apiKey": "${MEETING_LLM_API_KEY}", "api": "openai-completions", "timeoutSeconds": 30,
+        "models": [{ "id": "${MEETING_LLM_MODEL}", "name": "Meeting language model", "input": ["text"] }]
+      },
+      "meeting-stt": {
+        "baseUrl": "${MEETING_STT_BASE_URL}", "apiKey": "${MEETING_STT_API_KEY}",
+        "models": [{ "id": "${MEETING_STT_MODEL}", "name": "Meeting speech transcription", "input": ["audio"] }]
+      }
+    }
+  },
+  "tools": {
+    "toolSearch": false,
+    "allow": ["qq_meeting_assistant"],
+    "deny": ["group:fs", "group:runtime", "group:sessions", "group:memory", "gateway", "message", "cron", "browser", "qqbot_platform_api", "qqbot_remind", "plugins"],
+    "exec": { "mode": "deny" }, "elevated": { "enabled": false },
+    "message": { "broadcast": { "enabled": false } }
+  },
+  "commands": { "native": false, "nativeSkills": false, "text": false, "config": false, "mcp": false, "plugins": false, "debug": false, "restart": false, "bash": false },
+  "browser": { "enabled": false },
+  "cron": { "enabled": false },
+  "update": { "checkOnStart": false, "auto": { "enabled": false } },
+  "plugins": {
+    "allow": ["openclaw-qqbot", "qq-meeting-assistant"],
+    "slots": { "memory": "none" },
+    "load": { "paths": ["/opt/qq-plugins/node_modules/@tencent-connect/openclaw-qqbot", "/app/openclaw-qq-meeting"] },
+    "entries": {
+      "openclaw-qqbot": { "enabled": true },
+      "qq-meeting-assistant": { "enabled": true, "config": { "baseUrl": "${MEETING_ASSISTANT_BASE_URL}", "allowPrivateHttp": true } }
+    }
+  },
+  "channels": {
+    "qqbot": {
+      "enabled": true, "appId": "${QQBOT_APP_ID}", "clientSecret": "${QQBOT_CLIENT_SECRET}",
+      "dmPolicy": "allowlist", "allowFrom": ["REPLACE_WITH_REAL_USER_A_OPENID", "REPLACE_WITH_REAL_USER_B_OPENID"],
+      "groupPolicy": "disabled", "groups": { "*": { "historyLimit": 0, "requireMention": true, "toolPolicy": "none" } },
+      "defaultRequireMention": true, "upgradeMode": "doc", "streaming": false,
+      "stt": { "enabled": true, "provider": "meeting-stt", "model": "${MEETING_STT_MODEL}" },
+      "systemPrompt": "你是小奥同学，课题组会议助手。仅使用 qq_meeting_assistant 查询会议和准备操作。时间按北京时间解释，不明确先询问。回答言简意赅，优先使用短句和项目符号。写操作摘要由插件直接发送，用户回复“确认”后执行、回复“放弃”撤回，无需确认码；用户要调整时重新准备摘要。禁止模型猜测联系人、权限、会议成功或消息送达。不要自称 OpenClaw。当前工具直接可用，仅调用qq_meeting_assistant；历史中的tool_search、dispatch_action等旧调用方式已停用，不要沿用。"
+    }
+  }
+}

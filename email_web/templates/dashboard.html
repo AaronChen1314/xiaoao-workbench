@@ -1,0 +1,819 @@
+{% extends 'base.html' %}
+{% block title %}邮件获取 · 邮件与会议工作台{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/extraction-protection.css') }}?v=light-contrast-2">{% endblock %}
+{% block content %}
+<div class="glass-panel dashboard-card">
+  <div class="extractor-header"><h2>邮件获取</h2></div>
+
+  {% if current_user.is_admin and config.MODULE_MANAGEMENT_ENABLED %}<p><a class="btn btn-sm btn-outline" href="{{ url_for('module_management', module='mail') }}">管理邮箱与使用权限</a></p>{% endif %}
+
+  {% set needs_login_email = single_chatgpt_email and not emails %}
+  {% if extraction_message %}<p class="hint" role="alert">{{ extraction_message }} 如需恢复，请联系管理员。</p>{% endif %}
+  {% if needs_login_email %}
+    {% if chatgpt_email_locked %}
+    <section class="login-email-panel" aria-labelledby="login-email-title">
+      <div class="login-email-intro">
+        <h3 id="login-email-title">已选邮箱暂不可用</h3>
+        <p>请联系管理员。锁定至 {{ chatgpt_email_until|bj_time('%Y-%m-%d %H:%M') }}（北京时间），到期后可重新选择。</p>
+      </div>
+    </section>
+    {% elif chatgpt_email_choices %}
+    <section class="login-email-panel has-choices" aria-labelledby="login-email-title">
+      <div class="login-email-intro">
+        <h3 id="login-email-title">选择 ChatGPT 登录邮箱</h3>
+        <p id="login-email-terms">由于近期验证码提取次数较多，为了保护共享账号，保护期内只能使用一个登录邮箱。</p>
+      </div>
+      <form class="login-email-form" method="post" action="{{ url_for('choose_chatgpt_login_email') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="chatgpt-login-email">登录邮箱</label>
+        <select required id="chatgpt-login-email" name="email_id" class="form-control" aria-describedby="login-email-terms">
+          <option value="" disabled selected>请选择一个邮箱</option>
+          {% for choice in chatgpt_email_choices %}<option value="{{ choice.id }}">{{ choice.display_name }}（尾号 {{ choice.email_address.split('@')[0][-4:] }}）</option>{% endfor %}
+        </select>
+        <p class="login-email-note">请选择一个邮箱保存。需要验证码时，先在 ChatGPT 发起请求，再回到这里提取。</p>
+        <button class="btn" type="submit">保存登录邮箱</button>
+      </form>
+    </section>
+    {% else %}
+    <section class="login-email-panel" aria-labelledby="login-email-title">
+      <div class="login-email-intro">
+        <h3 id="login-email-title">ChatGPT 登录邮箱</h3>
+        <p>当前没有可选邮箱，请联系管理员。</p>
+      </div>
+    </section>
+    {% endif %}
+  {% endif %}
+  {% if is_independent_user and not emails %}
+  <section class="section-box" style="margin:12px 0;padding:18px;">
+    {% if latest_join_request and latest_join_request.status == 'pending' %}
+    <h3>团队入队申请审核中</h3>
+    <p class="hint">你已向团队「{{ latest_join_request.team.name if latest_join_request.team else '-' }}」提交入队与权限申请，团队管理员审核通过并分配邮箱后即可在此提取验证码。你也可先绑定个人邮箱独立使用。</p>
+    {% else %}
+    <h3>尚未绑定个人邮箱</h3>
+    <p class="hint">独立账号与其他团队完全隔离，暂未开启团队邮箱权限。只需 1 步绑定个人邮箱（或输入邀请码加入团队）即可使用。</p>
+    {% endif %}
+    <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;">
+      <a class="btn btn-sm" href="{{ url_for('account') }}#step-mail">去绑定个人邮箱（1 分钟） →</a>
+      <a class="btn btn-sm btn-outline" href="{{ url_for('account') }}#step-join">输入邀请码申请加入团队</a>
+    </div>
+  </section>
+  {% else %}
+  <div class="extractor-workspace{% if needs_login_email %} hidden{% endif %}">
+    <section class="extractor-controls" aria-label="邮箱选择和验证码提取">
+      <div class="extractor-section-heading"><h3>邮箱</h3></div>
+  <div class="form-group">
+    {% if current_user.is_system_admin %}
+    <form method="get" id="admin-scope-form">
+      <label for="admin-scope">管理员邮箱范围</label>
+      <select id="admin-scope" name="admin_id" class="form-control" onchange="this.form.requestSubmit()">
+        <option value="">请先选择管理员</option>
+        {% for admin in admins %}<option value="{{ admin.id }}" {% if selected_admin_id == admin.id %}selected{% endif %}>{{ admin.display_name or admin.username }}</option>{% endfor %}
+      </select>
+      <noscript><button type="submit" class="btn btn-sm">应用邮箱范围</button></noscript>
+    </form>
+    {% endif %}
+    <label for="email_id">{{ "当前邮箱" if emails|length == 1 else "选择邮箱" }}</label>
+    <div class="select-copy-row">
+      <select id="email_id" class="form-control"{% if not emails %} disabled{% endif %}>
+        {% for email in emails %}
+        {% set dot_list = quota_hints|selectattr('email_id', 'equalto', email.id)|map(attribute='state')|list %}
+        {% set dot = {'green':'🟢 ','yellow':'🟡 ','red':'🔴 '}.get(dot_list[0] if dot_list else '', '') %}
+        <option value="{{ email.id }}" data-email="{{ email.email_address }}"{% if emails|length == 1 %} selected{% endif %}>{{ dot }}{{ email.display_name }}（{{ email.email_address }}）</option>
+        {% else %}<option value="">暂无可用邮箱</option>{% endfor %}
+      </select>
+      <button type="button" id="copy_email_btn" class="btn btn-outline"{% if not emails %} disabled{% endif %}>复制邮箱</button>
+      {% if current_user.is_admin and emails %}
+      <button type="button" class="btn btn-outline" data-mailbox-test data-mailbox-select="email_id" aria-describedby="mailbox-test-result">测试邮箱连接</button>
+      {% endif %}
+    </div>
+  </div>
+  {% if not emails %}<p class="hint">{% if current_user.is_system_admin and not selected_admin_id %}请先选择管理员，查看其名下邮箱。{% elif current_user.is_admin and config.MODULE_MANAGEMENT_ENABLED %}此范围暂无可用邮箱，请在邮件管理中检查配置。{% elif is_independent_user %}你当前为独立个人账号，尚未绑定个人邮箱。<a href="{{ url_for('account') }}#independent-user-center">前往个人中心绑定个人邮箱或输入团队邀请码 →</a>{% else %}当前没有可用邮箱，请联系管理员分配。{% endif %}</p>{% endif %}
+  {% if chatgpt_email_locked and emails %}
+  <p class="hint">保护期剩余 <strong data-countdown-until="{{ chatgpt_email_until.isoformat() }}Z">{{ chatgpt_email_until|bj_time('%Y-%m-%d %H:%M') }} 到期</strong> · 到期后可重新选择</p>
+  {% endif %}
+  <div class="dash-actions">
+    {% if current_user.is_admin and emails %}<p id="mailbox-test-result" role="status"></p>{% endif %}
+    <button type="button" id="fetch_btn" class="btn"{% if not emails or extraction_message %} disabled{% endif %}>{{ '暂不可提取' if extraction_message else '提取验证码' }}</button>
+    <button type="button" id="switch-recommended-btn" class="btn btn-sm btn-outline hidden"></button>
+  </div>
+  {% if emails and not extraction_message %}
+  <details class="hint" data-member-guide="mail:{{ current_user.id }}">
+    <summary>使用指引</summary>
+    <p>请先在 ChatGPT 发起验证码请求，用上方邮箱接收，3 分钟内提取；点击结果或按钮即可复制。</p>
+  </details>
+  {% endif %}
+
+
+    </section>
+    <section class="extractor-output" aria-label="验证码结果">
+      <div class="extractor-section-heading"><h3>验证码</h3></div>
+  <div id="result-box" class="result-box idle">
+    <div id="code-text" class="code-text" title="点击复制验证码" style="cursor:pointer">----</div>
+    <div id="message-text" class="message-text" role="status">{{ '等待提取' if emails else '暂无可提取的邮箱' }}</div>
+    <button type="button" id="copy-code-btn" class="btn btn-sm btn-outline hidden" disabled>复制</button>
+    <div id="status-text" class="status-text"></div>
+    <p id="code-expiry-hint" class="hint" role="status" hidden></p>
+    <p id="email-next-step" class="email-next-step" role="status" hidden></p>
+    <div id="fetch-progress" class="fetch-progress" aria-live="polite">
+      <div class="progress-track"><span id="progress-bar"></span></div>
+      <div class="progress-steps">
+        <span data-step="connect">连接邮箱</span>
+        <span data-step="login">验证授权码</span>
+        <span data-step="read">读取邮件</span>
+        <span data-step="parse">解析验证码</span>
+      </div>
+      <div id="patience-tip" class="patience-tip"></div>
+    </div>
+  </div>    </section>
+  </div>
+  <section class="extractor-activity" aria-labelledby="extraction-activity-label">
+    <div class="extractor-activity-head">
+      <div>
+        <h3 id="extraction-activity-label">最近一个月的提取记录</h3>
+        {% if extraction_notice and not extraction_message %}<p>{{ extraction_notice }}</p>{% endif %}
+      </div>
+      <dl id="extraction-activity" aria-live="polite">
+        <div><dt>尝试</dt><dd data-activity="attempts">{{ extraction_activity.attempts }}</dd></div>
+        <div><dt>成功</dt><dd data-activity="successes">{{ extraction_activity.successes }}</dd></div>
+        <div><dt>拦截</dt><dd data-activity="blocked">{{ extraction_activity.blocked }}</dd></div>
+      </dl>
+    </div>
+    {% if recent_extractions %}
+    <div class="table-wrap extraction-records-wrap">
+      <table class="admin-table extraction-records-table">
+        <thead><tr><th>时间（北京时间）</th><th>邮箱</th><th>结果</th><th>说明</th></tr></thead>
+        <tbody>
+          {% for rec in recent_extractions %}
+          <tr>
+            <td>{{ rec.requested_at|bj_time('%m-%d %H:%M') }}</td>
+            <td>{{ rec.mailbox_label }}</td>
+            <td><span class="badge {% if rec.status == 'success' %}badge-success{% elif rec.status in ['extraction_disabled', 'extraction_rate_limited', 'chatgpt_email_selection_required'] %}badge-warn{% else %}badge-danger{% endif %}">{{ rec.status_label }}</span></td>
+            <td>{{ rec.message or '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="hint extraction-records-empty">最近一个月暂无提取记录。</p>
+    {% endif %}
+  </section>
+  <div class="extractor-support{% if needs_login_email %} hidden{% endif %}">
+    <details class="extractor-status extractor-usage-details" open><summary>更多信息：邮箱状态与限额反馈</summary>
+  <section class="quota-hints" aria-live="polite">
+    <div class="quota-hints-title">邮箱状态与推荐 <small>行为估算 · 不代表真实额度</small></div>
+
+    <p class="quota-hints-note"><span><i class="quota-dot quota-green"></i>绿：优先使用</span><span><i class="quota-dot quota-yellow"></i>黄：可能使用中（非异常）</span><span><i class="quota-dot quota-red"></i>红：可能已限额</span></p>
+    {% for hint in quota_hints %}
+    <div class="quota-hint quota-hint-{{ hint.state }}{% if hint.recommended %} is-recommended{% endif %}" data-email-id="{{ hint.email_id }}">
+      <button type="button" class="quota-select-btn" data-email-id="{{ hint.email_id }}" title="选择此邮箱账号">
+        <span class="quota-dot quota-{{ hint.state }}" aria-hidden="true"></span>
+        <span class="quota-hint-main">
+          <span class="quota-hint-name">{{ hint.display_name }}{% if hint.recommended %}<em>推荐</em>{% endif %}</span>
+          <span class="quota-hint-label">{{ hint.label }}</span>
+          <span class="quota-hint-detail">{{ hint.detail }}</span>
+        </span>
+      </button>
+      {% if hint.limit_source != 'confirmed' %}<button type="button" class="quota-limit-btn" data-email-id="{{ hint.email_id }}" data-email-name="{{ hint.display_name }}">反馈限额</button>{% elif hint.can_revoke_feedback %}<button type="button" class="quota-revoke-btn" data-email-id="{{ hint.email_id }}">撤销反馈</button>{% else %}<span class="quota-known">已反馈限额</span>{% endif %}
+    </div>
+    {% else %}
+    <p class="quota-empty">当前没有可使用的邮箱账号，请联系管理员分配账号。</p>
+    {% endfor %}
+  </section>
+
+    </details>
+    <details class="extractor-usage-details" id="usage-details-box">
+      <summary><span id="usage-details-toggle-label">查看邮箱使用情况</span> <span>估算活跃用户</span></summary>
+{% if current_user.is_system_admin %}
+  <section class="usage-summary" aria-labelledby="usage-summary-title"><div class="usage-summary-head"><div><h3 id="usage-summary-title">邮箱使用情况</h3><p>估算当前活跃使用用户数</p></div><span class="usage-summary-window">动态估算</span></div><p class="usage-summary-note">仅按每位用户最近一次成功提取确定唯一邮箱；未再次成功提取则保留关联。仅为行为估算，不代表真实在线人数或邮箱额度。</p>{% set active_usage = usage_summary|selectattr('users', 'gt', 0)|list %}{% if active_usage %}<div class="usage-summary-grid">{% for item in active_usage %}<article class="usage-card usage-card-active"><div class="usage-card-title">{{ item.email.display_name }}</div><div class="usage-card-address">{{ item.email.email_address }}</div><strong>{{ item.users }}</strong><span>估算活跃用户</span></article>{% endfor %}</div>{% else %}<div class="usage-empty">暂无可判断的活跃使用记录</div>{% endif %}{% set inactive_count = usage_summary|rejectattr('users', 'gt', 0)|list|length %}{% if inactive_count %}<p class="usage-inactive">另有 {{ inactive_count }} 个邮箱暂无可判断的活跃用户</p>{% endif %}</section>
+{% endif %}
+
+    </details>
+  </div>
+  {% endif %}
+
+</div>
+
+<div class="modal-backdrop hidden" id="quota-feedback-backdrop"></div>
+<div class="modal-card quota-feedback-modal hidden" id="quota-feedback-modal">
+  <button type="button" class="modal-close" id="quota-feedback-close">x</button>
+  <h3>反馈账号已限额</h3>
+  <p class="notice-copy" id="quota-feedback-copy">选择预计刷新时间，系统会按这个时间调整推荐顺序。</p>
+  <div class="quota-modal-time">
+    <label>限额结束时间</label>
+    <input id="quota-refresh-date" class="quota-refresh-date" type="date" value="{{ default_refresh_date }}" aria-label="限额结束日期">
+    <div class="quota-refresh-wheel" aria-label="预计刷新时间">
+      <select id="quota-refresh-hour" class="quota-refresh-hour" aria-label="刷新小时">
+        {% for hour in range(24) %}<option value="{{ hour }}" {% if hour == default_refresh_hour %}selected{% endif %}>{{ '%02d'|format(hour) }} 时</option>{% endfor %}
+      </select>
+      <select id="quota-refresh-minute" class="quota-refresh-minute" aria-label="刷新分钟，可选">
+        {% for minute in minute_options %}<option value="{{ minute }}" {% if minute == default_refresh_minute %}selected{% endif %}>{% if minute %}{{ minute }} 分{% else %}整点{% endif %}</option>{% endfor %}
+      </select>
+    </div>
+  </div>
+  <div class="quota-modal-actions">
+    <button type="button" class="btn btn-outline" id="quota-feedback-cancel">取消</button>
+    <button type="button" class="btn btn-danger" id="quota-feedback-submit">确认反馈限额</button>
+  </div>
+</div>
+
+{% if show_password_notice %}
+<div class="modal-backdrop" id="password-notice-backdrop"></div>
+<div class="modal-card password-notice-card" id="password-notice-modal">
+  <button type="button" class="modal-close" onclick="dismissPasswordNotice()">x</button>
+  <h3>建议设置登录密码</h3>
+  <p class="notice-copy">你的账号尚未设置密码。建议设置密码以增加账户安全性，设置后下次登录需要输入密码。</p>
+  <div class="notice-actions">
+    <a class="btn" href="{{ url_for('account') }}">去个人中心设置</a>
+    <button type="button" class="btn btn-outline" onclick="dismissPasswordNotice()">稍后再说</button>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='mailbox-test.js') }}" defer></script>
+<script src="{{ url_for('static', filename='member-guidance.js') }}" defer></script>
+<script>
+  const fetchBtn = document.getElementById('fetch_btn');
+  const countdown = document.querySelector('[data-countdown-until]');
+  if (countdown) {
+    const until = new Date(countdown.dataset.countdownUntil);
+    const renderCountdown = () => {
+      const remaining = Math.max(0, until.getTime() - Date.now());
+      const totalMinutes = Math.ceil(remaining / 60000);
+      if (!remaining) {
+        countdown.textContent = '已到期，可重新选择';
+        return;
+      }
+      const days = Math.floor(totalMinutes / 1440);
+      const hours = Math.floor((totalMinutes % 1440) / 60);
+      const minutes = totalMinutes % 60;
+      countdown.textContent = days + ' 天 ' + hours + ' 小时 ' + minutes + ' 分';
+    };
+    renderCountdown();
+    const lockCountdownTimer = window.setInterval(renderCountdown, 30000);
+    window.addEventListener('pagehide', () => window.clearInterval(lockCountdownTimer));
+  }
+
+  const copyEmailBtn = document.getElementById('copy_email_btn');
+  const emailSelect = document.getElementById('email_id');
+  const quotaModal = document.getElementById('quota-feedback-modal');
+  const quotaBackdrop = document.getElementById('quota-feedback-backdrop');
+  const quotaModalCopy = document.getElementById('quota-feedback-copy');
+  const quotaSubmitBtn = document.getElementById('quota-feedback-submit');
+  const quotaRefreshHour = document.getElementById('quota-refresh-hour');
+  const quotaRefreshMinute = document.getElementById('quota-refresh-minute');
+  const quotaRefreshDate = document.getElementById('quota-refresh-date');
+  const quotaFeedbackCooldownMs = 2 * 60 * 1000;
+  let activeQuotaButton = null;
+
+  function closeQuotaModal() {
+    quotaModal?.classList.add('hidden');
+    quotaBackdrop?.classList.add('hidden');
+    activeQuotaButton = null;
+    if (quotaSubmitBtn) {
+      quotaSubmitBtn.disabled = false;
+      quotaSubmitBtn.textContent = '确认反馈限额';
+    }
+    if (quotaRefreshHour) quotaRefreshHour.disabled = false;
+    if (quotaRefreshMinute) quotaRefreshMinute.disabled = false;
+    if (quotaRefreshDate) quotaRefreshDate.disabled = false;
+  }
+
+  function openQuotaModal(button) {
+    activeQuotaButton = button;
+    if (quotaModalCopy) quotaModalCopy.textContent = `${button.dataset.emailName || '该账号'} 已触发限额，选择预计刷新时间。`;
+    quotaModal?.classList.remove('hidden');
+    quotaBackdrop?.classList.remove('hidden');
+  }
+
+  document.getElementById('quota-feedback-close')?.addEventListener('click', closeQuotaModal);
+  document.getElementById('quota-feedback-cancel')?.addEventListener('click', closeQuotaModal);
+  quotaBackdrop?.addEventListener('click', closeQuotaModal);
+  document.querySelectorAll('.quota-select-btn').forEach((button) => {
+    button.addEventListener('click', () => {
+      if (emailSelect.disabled || emailSelect.value === button.dataset.emailId) return;
+      emailSelect.value = button.dataset.emailId;
+      resetResult();
+      showToast('已选择该账号', 'success');
+    });
+  });
+  document.querySelectorAll('.quota-limit-btn').forEach((button) => {
+    button.addEventListener('click', () => {
+      const cooldownKey = 'quota-feedback-' + button.dataset.emailId;
+      const previousFeedbackAt = Number(localStorage.getItem(cooldownKey) || '0');
+      if (Date.now() - previousFeedbackAt < quotaFeedbackCooldownMs) {
+        button.textContent = '系统已收到，感谢反馈';
+        button.disabled = true;
+        showToast('系统已经知道该账号已触发限额，感谢你的反馈。', 'success');
+        return;
+      }
+      openQuotaModal(button);
+    });
+  });
+
+  quotaSubmitBtn?.addEventListener('click', async () => {
+    if (!activeQuotaButton) return;
+    const button = activeQuotaButton;
+    const cooldownKey = 'quota-feedback-' + button.dataset.emailId;
+    button.disabled = true;
+    quotaSubmitBtn.disabled = true;
+    quotaSubmitBtn.textContent = '正在提交';
+    if (quotaRefreshHour) quotaRefreshHour.disabled = true;
+    if (quotaRefreshMinute) quotaRefreshMinute.disabled = true;
+    if (quotaRefreshDate) quotaRefreshDate.disabled = true;
+      const quotaController = new AbortController();
+      pageAbortControllers.add(quotaController);
+      const quotaTimeout = setTimeout(() => quotaController.abort(), 15000);
+      try {
+        const response = await fetch('{{ url_for("mark_quota_5h_limited") }}', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrfToken},
+          signal: quotaController.signal,
+          body: JSON.stringify({
+            email_id: button.dataset.emailId,
+            refresh_date: quotaRefreshDate?.value || '',
+            refresh_hour: quotaRefreshHour?.value,
+            refresh_minute: quotaRefreshMinute?.value || '',
+          }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (response.status === 409 && data.status === 'already_marked') {
+          button.textContent = '系统已记录，感谢反馈';
+          localStorage.setItem(cooldownKey, String(Date.now()));
+          showToast(data.message, 'success');
+          closeQuotaModal();
+          return;
+        }
+        if (!response.ok) throw new Error(data.message || 'request failed');
+        localStorage.setItem(cooldownKey, String(Date.now()));
+        button.textContent = '已反馈，正在更新';
+        showToast(data.message || '已记录，感谢反馈', 'success');
+        window.setTimeout(() => window.location.reload(), 700);
+      } catch (error) {
+        button.disabled = false;
+        quotaSubmitBtn.disabled = false;
+        quotaSubmitBtn.textContent = '确认反馈限额';
+        if (quotaRefreshHour) quotaRefreshHour.disabled = false;
+        if (quotaRefreshMinute) quotaRefreshMinute.disabled = false;
+        if (error.name !== 'AbortError' && typeof showToast === 'function') showToast(error.message || '标记失败，请稍后重试', 'danger');
+      } finally {
+        clearTimeout(quotaTimeout);
+        pageAbortControllers.delete(quotaController);
+      }
+  });
+  document.querySelectorAll('.quota-revoke-btn').forEach((button) => {
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      const revokeController = new AbortController();
+      pageAbortControllers.add(revokeController);
+      const revokeTimeout = setTimeout(() => revokeController.abort(), 15000);
+      try {
+        const response = await fetch('{{ url_for("revoke_quota_5h_limited") }}', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrfToken},
+          signal: revokeController.signal,
+          body: JSON.stringify({email_id: button.dataset.emailId}),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.message || '撤销失败，请稍后重试');
+        button.textContent = '已撤销，正在更新';
+        localStorage.removeItem('quota-feedback-' + button.dataset.emailId);
+        showToast(data.message, 'success');
+        window.setTimeout(() => window.location.reload(), 500);
+      } catch (error) {
+        button.disabled = false;
+        if (error.name !== 'AbortError') showToast(error.message || '撤销失败，请稍后重试', 'danger');
+      } finally {
+        clearTimeout(revokeTimeout);
+        pageAbortControllers.delete(revokeController);
+      }
+    });
+  });
+  const resultBox = document.getElementById('result-box');
+  const codeText = document.getElementById('code-text');
+  const messageText = document.getElementById('message-text');
+  const statusText = document.getElementById('status-text');
+  const emailNextStep = document.getElementById('email-next-step');
+  const fetchProgress = document.getElementById('fetch-progress');
+  const progressBar = document.getElementById('progress-bar');
+  const patienceTip = document.getElementById('patience-tip');
+  const copyCodeBtn = document.getElementById('copy-code-btn');
+  const codeExpiryHint = document.getElementById('code-expiry-hint');
+  const switchRecommendedBtn = document.getElementById('switch-recommended-btn');
+  let lastResult = null;
+  let codeExpiryTimer = null;
+  const pageAbortControllers = new Set();
+  window.addEventListener('pagehide', () => {
+    stopCodeExpiryCountdown();
+    stopElapsedTimer();
+    for (const c of pageAbortControllers) c.abort();
+    pageAbortControllers.clear();
+  });
+
+  function stopCodeExpiryCountdown() {
+    if (codeExpiryTimer) clearInterval(codeExpiryTimer);
+    codeExpiryTimer = null;
+    if (codeExpiryHint) {
+      codeExpiryHint.textContent = '';
+      codeExpiryHint.hidden = true;
+    }
+  }
+
+  function startCodeExpiryCountdown() {
+    stopCodeExpiryCountdown();
+    if (!codeExpiryHint) return;
+    const expiresAt = Date.now() + 180 * 1000;
+    const render = () => {
+      const remain = Math.max(0, Math.ceil((expiresAt - Date.now()) / 1000));
+      if (!remain) {
+        codeExpiryHint.textContent = '验证码可能已过期，请在 ChatGPT 重新发送后再提取。';
+        stopCodeExpiryCountdown();
+        codeExpiryHint.hidden = false;
+        codeExpiryHint.textContent = '验证码可能已过期，请在 ChatGPT 重新发送后再提取。';
+        return;
+      }
+      const mm = String(Math.floor(remain / 60)).padStart(2, '0');
+      const ss = String(remain % 60).padStart(2, '0');
+      codeExpiryHint.textContent = `验证码预计还有效 ${mm}:${ss}（超时请重新发送）`;
+      codeExpiryHint.hidden = false;
+    };
+    render();
+    codeExpiryTimer = window.setInterval(render, 1000);
+  }
+
+  function syncRecommendedSwitch() {
+    if (!switchRecommendedBtn || !emailSelect) return;
+    const currentId = emailSelect.value;
+    const currentCard = currentId ? document.querySelector(`.quota-hint[data-email-id="${currentId}"]`) : null;
+    const greenCard = document.querySelector('.quota-hint.quota-hint-green.is-recommended') || document.querySelector('.quota-hint.quota-hint-green');
+    if (currentCard?.classList.contains('quota-hint-red') && greenCard && greenCard.dataset.emailId !== currentId) {
+      const greenOption = Array.from(emailSelect.options).find(opt => opt.value === greenCard.dataset.emailId);
+      const name = greenCard.querySelector('.quota-hint-name')?.childNodes?.[0]?.textContent?.trim() || greenOption?.textContent || '推荐邮箱';
+      switchRecommendedBtn.textContent = `当前邮箱可能已限额 · 切换到 ${name}`;
+      switchRecommendedBtn.dataset.targetId = greenCard.dataset.emailId;
+      switchRecommendedBtn.classList.remove('hidden');
+    } else {
+      switchRecommendedBtn.classList.add('hidden');
+    }
+  }
+
+  switchRecommendedBtn?.addEventListener('click', () => {
+    const targetId = switchRecommendedBtn.dataset.targetId;
+    if (!targetId) return;
+    emailSelect.value = targetId;
+    emailSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    showToast('已切换到推荐邮箱', 'success');
+  });
+
+  function resetResult() {
+    lastResult = null;
+    stopCodeExpiryCountdown();
+    copyCodeBtn.disabled = true;
+    copyCodeBtn.classList.add('hidden');
+    resultBox.className = 'result-box idle';
+    codeText.textContent = '----';
+    messageText.textContent = '等待提取';
+    emailNextStep.textContent = '';
+    emailNextStep.hidden = true;
+    statusText.textContent = '';
+    patienceTip.textContent = '';
+    fetchProgress.classList.remove('visible');
+    fetchBtn.textContent = '提取验证码';
+  }
+
+  const emailSelectionKey = 'mailbox-selection:' + {{ current_user.id|tojson }} + ':' + location.search;
+  try {
+    const savedEmail = sessionStorage.getItem(emailSelectionKey);
+    if (Array.from(emailSelect?.options || []).some(option => option.value === savedEmail && !option.disabled)) {
+      emailSelect.value = savedEmail;
+    }
+  } catch (_) {}
+  emailSelect?.addEventListener('change', () => {
+    try { sessionStorage.setItem(emailSelectionKey, emailSelect.value); } catch (_) {}
+    resetResult();
+    syncRecommendedSwitch();
+  });
+  syncRecommendedSwitch();
+  codeText?.addEventListener('click', () => { if (lastResult && copyCodeBtn && !copyCodeBtn.disabled) copyCodeBtn.click(); });
+  copyCodeBtn?.addEventListener('click', async () => {
+    const result = lastResult;
+    if (!result) return;
+    const copied = await copyText(result.code, '验证码已复制');
+    if (result === lastResult) {
+      messageText.textContent = copied ? '验证码已复制' : '复制失败，可选中验证码手动复制。';
+    }
+  });
+  const stepNodes = Array.from(document.querySelectorAll('.progress-steps span'));
+  const stageProgress = {
+    start: 8,
+    connect: 24,
+    login: 45,
+    count: 58,
+    read: 72,
+    parse: 88,
+    done: 100
+  };
+  let elapsedTimer = null;
+  let fetchStartedAt = 0;
+  let displayedProgress = 0;
+
+  function selectedEmailAddress() {
+    return emailSelect.selectedOptions[0]?.dataset.email || '';
+  }
+
+  async function copyText(text, successMessage) {
+    if (!text) return false;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(successMessage, 'success');
+      return true;
+    } catch (err) {
+      const temp = document.createElement('input');
+      temp.value = text;
+      temp.style.position = 'fixed';
+      temp.style.opacity = '0';
+      const previousFocus = document.activeElement;
+      document.body.appendChild(temp);
+      temp.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch {}
+      finally { temp.remove(); previousFocus?.focus(); }
+      if (ok) showToast(successMessage, 'success');
+      return ok;
+    }
+  }
+
+  function initNotifications() {
+    if (!('Notification' in window)) return;
+    if (Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+  }
+
+  function pushNotification(copied) {
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try { new Notification('验证码获取成功', { body: copied ? '已复制到剪贴板。' : '请返回工作台查看并复制。' }); } catch {}
+    }
+  }
+
+  async function dismissPasswordNotice() {
+    document.getElementById('password-notice-modal')?.remove();
+    document.getElementById('password-notice-backdrop')?.remove();
+    try {
+      await fetch('{{ url_for("dismiss_password_notice") }}', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrfToken},
+        body: JSON.stringify({})
+      });
+    } catch (err) {}
+  }
+
+  async function recordCopiedAccount(emailId) {
+    try {
+      await fetch('{{ url_for("record_account_copied") }}', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrfToken},
+        body: JSON.stringify({email_id: emailId}),
+      });
+    } catch (err) {
+      // 账号复制仍然可用；行为记录失败不打断用户操作。
+    }
+  }
+
+  copyEmailBtn?.addEventListener('click', async () => {
+    const emailId = emailSelect.value;
+    const copied = await copyText(selectedEmailAddress(), '邮箱账号已复制');
+    if (copied) recordCopiedAccount(emailId);
+    else showToast('复制失败，请手动复制所选邮箱。', 'danger');
+  });
+
+  function targetProgress(stage, elapsedMs) {
+    if (stage === 'heartbeat') {
+      const slowAdvance = 28 + Math.min(58, Math.floor((elapsedMs || 0) / 550));
+      return Math.min(92, Math.max(displayedProgress + 1, slowAdvance));
+    }
+    return stageProgress[stage] || Math.max(displayedProgress, 35);
+  }
+
+  function setProgress(stage, elapsedMs) {
+    const percent = Math.max(displayedProgress, targetProgress(stage, elapsedMs));
+    displayedProgress = Math.min(100, percent);
+    progressBar.style.width = percent + '%';
+    stepNodes.forEach(node => {
+      const step = node.dataset.step;
+      const active =
+        (displayedProgress >= 24 && step === 'connect') ||
+        (displayedProgress >= 45 && ['connect', 'login'].includes(step)) ||
+        (displayedProgress >= 72 && ['connect', 'login', 'read'].includes(step)) ||
+        (displayedProgress >= 88 && ['connect', 'login', 'read', 'parse'].includes(step)) ||
+        (displayedProgress >= 100);
+      node.classList.toggle('active', active);
+    });
+    if (elapsedMs >= 12000) {
+      patienceTip.innerText = 'QQ 邮箱响应偏慢，仍在等待服务器返回；通常是网络或邮箱 POP3 服务较慢。';
+    } else if (elapsedMs >= 6000) {
+      patienceTip.innerText = '正在等待 QQ 邮箱响应，请保持页面打开。';
+    } else {
+      patienceTip.innerText = '';
+    }
+  }
+
+  function setStatus(message, elapsedMs, stage) {
+    const seconds = elapsedMs ? (elapsedMs / 1000).toFixed(1) : '0.0';
+    messageText.innerText = message || '正在处理';
+    statusText.innerText = '已用时 ' + seconds + ' 秒';
+    setProgress(stage || 'heartbeat', elapsedMs || 0);
+  }
+
+  function startElapsedTimer() {
+    stopElapsedTimer();
+    fetchStartedAt = Date.now();
+    elapsedTimer = setInterval(() => {
+      const elapsed = Date.now() - fetchStartedAt;
+      if (!fetchBtn.disabled) return;
+      statusText.innerText = '已用时 ' + (elapsed / 1000).toFixed(1) + ' 秒';
+      setProgress('heartbeat', elapsed);
+    }, 1000);
+  }
+
+  function stopElapsedTimer() {
+    if (elapsedTimer) clearInterval(elapsedTimer);
+    elapsedTimer = null;
+  }
+
+  async function readStream(response) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let finalEvent = null;
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, {stream: true});
+      const parts = buffer.split('\n\n');
+      buffer = parts.pop() || '';
+      for (const part of parts) {
+        const line = part.split('\n').find(item => item.startsWith('data: '));
+        if (!line) continue;
+        const event = JSON.parse(line.slice(6));
+        if (event.stage === 'done') {
+          finalEvent = event;
+          setProgress('done', event.elapsed_ms || 0);
+        } else {
+          setStatus(event.message, event.elapsed_ms, event.stage);
+        }
+      }
+    }
+    return finalEvent || {status: 'error', reason_code: 'connection_error'};
+  }
+
+  function updateExtractionActivity(activity) {
+    if (!activity) return;
+    document.querySelectorAll('[data-activity]').forEach(item => {
+      item.textContent = activity[item.dataset.activity];
+    });
+  }
+
+  function showFetchFailure({status, reason_code, httpStatus, timedOut, elapsed_ms, message, guidance}) {
+    let title = '邮箱连接失败';
+    let nextStep = '稍后重新提取。';
+    if (['extraction_disabled', 'extraction_rate_limited', 'chatgpt_email_selection_required'].includes(status)) {
+      title = message;
+      nextStep = guidance;
+    } else if (timedOut) {
+      title = '等待邮箱响应超时';
+    } else if (httpStatus === 401) {
+      title = '登录已过期';
+      nextStep = '重新登录后再提取。';
+    } else if (httpStatus === 403 && reason_code === 'mailbox_forbidden') {
+      title = '你的账号未获此邮箱授权';
+      nextStep = '请刷新查看可用邮箱，或联系管理员授权。';
+    } else if (httpStatus === 404 || ['auth_error', 'invalid_config'].includes(reason_code)) {
+      title = '邮箱暂不可用';
+      nextStep = '请联系管理员检查邮箱配置。';
+    } else if (httpStatus === 403) {
+      title = '请求未获授权';
+      nextStep = '请刷新后重试，仍失败时联系管理员。';
+    } else if (status === 'busy') {
+      title = message || '查询繁忙';
+      nextStep = '';
+    } else if (httpStatus === 429) {
+      title = '提取请求较频繁';
+    } else if (status === 'not_found' || reason_code === 'invalid_code') {
+      title = reason_code === 'empty_mailbox' ? '验证码邮件还没到' :
+        reason_code === 'expired' ? '验证码邮件已过期' : '暂未找到有效验证码';
+      nextStep = reason_code === 'expired' ? '在 ChatGPT 重新发送验证码，邮件到达后可立即重新提取。' :
+        '确认已在 ChatGPT 请求验证码，等邮件送达后可立即重新提取。';
+    }
+    resultBox.className = status === 'busy' ? 'result-box idle' : 'result-box danger';
+    codeText.textContent = '----';
+    messageText.textContent = title;
+    emailNextStep.textContent = nextStep;
+    if (httpStatus === 401) {
+      const login = document.createElement('a');
+      login.href = {{ url_for('login', next=request.full_path.rstrip('?'))|tojson }};
+      login.textContent = '重新登录';
+      emailNextStep.replaceChildren(login, '后再提取。');
+    }
+    emailNextStep.hidden = !nextStep;
+    statusText.textContent = elapsed_ms ? '总耗时 ' + (elapsed_ms / 1000).toFixed(1) + ' 秒' : '';
+  }
+
+  fetchBtn?.addEventListener('click', async () => {
+    const emailId = emailSelect.value;
+    if (!emailId) { showToast('请先选择邮箱', 'danger'); return; }
+    resetResult();
+    fetchBtn.disabled = true;
+    emailSelect.disabled = true;
+    copyEmailBtn.disabled = true;
+    fetchBtn.innerText = '正在提取，请稍候';
+    resultBox.className = 'result-box loading';
+    fetchProgress.classList.add('visible');
+    codeText.innerText = '----';
+    displayedProgress = 0;
+    progressBar.style.width = '0%';
+    stepNodes.forEach(node => node.classList.remove('active'));
+    setStatus('已收到请求，准备连接邮箱', 0, 'start');
+    startElapsedTimer();
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 28000);
+    const onPageHide = () => controller.abort();
+    window.addEventListener('pagehide', onPageHide, { once: true });
+
+    try {
+      const response = await fetch('{{ url_for("fetch_code_stream") }}', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrfToken},
+        body: JSON.stringify({email_id: emailId}),
+        signal: controller.signal
+      });
+      if (!response.ok || response.redirected) {
+        const rejection = await response.json().catch(() => ({}));
+        updateExtractionActivity(rejection.activity);
+        showFetchFailure({...rejection, httpStatus: response.redirected ? 401 : response.status});
+        return;
+      }
+      if (!response.body) throw new Error('无法接收提取结果，请重试');
+      const data = await readStream(response);
+      updateExtractionActivity(data.activity);
+      if (data.status === 'success') {
+        resultBox.className = 'result-box success';
+        codeText.innerText = data.code;
+        messageText.innerText = data.message || '验证码已获取';
+        statusText.innerText = data.elapsed_ms ? ('总耗时 ' + (data.elapsed_ms / 1000).toFixed(1) + ' 秒') : '';
+        patienceTip.innerText = '';
+        const result = lastResult = {code: data.code};
+        copyCodeBtn.disabled = false;
+        copyCodeBtn.classList.remove('hidden');
+        startCodeExpiryCountdown();
+        void copyText(result.code, '验证码 ' + result.code + ' 已自动复制').then(copied => {
+          if (lastResult !== result) return;
+          if (!copied) messageText.textContent = '验证码已获取，请点击复制。';
+          pushNotification(copied);
+        });
+      } else {
+        showFetchFailure(data);
+      }
+    } catch (err) {
+      showFetchFailure({timedOut: err.name === 'AbortError'});
+    } finally {
+      fetchProgress.classList.remove('visible');
+      clearTimeout(timeoutId);
+      stopElapsedTimer();
+      emailSelect.disabled = false;
+      copyEmailBtn.disabled = false;
+      fetchBtn.disabled = false;
+      fetchBtn.innerText = '重新提取验证码';
+    }
+  });
+
+  emailSelect?.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !fetchBtn.disabled) {
+      event.preventDefault();
+      fetchBtn.click();
+    }
+  });
+
+  document.querySelectorAll('.extraction-records-table tbody tr td:last-child').forEach(cell => {
+    const raw = cell.textContent || '';
+    const match = raw.match(/(?<!\d)(\d{4,8})(?!\d)/);
+    if (!match) return;
+    const code = match[1];
+    const idx = match.index;
+    const before = document.createTextNode(raw.slice(0, idx));
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-link';
+    btn.title = '点击复制历史验证码';
+    btn.textContent = code;
+    btn.addEventListener('click', () => copyText(code, '已复制历史验证码 ' + code));
+    const after = document.createTextNode(raw.slice(idx + code.length));
+    cell.replaceChildren(before, btn, after);
+  });
+
+  document.getElementById('usage-details-box')?.addEventListener('toggle', e => {
+    const label = document.getElementById('usage-details-toggle-label');
+    if (label) label.textContent = e.target.open ? '收起邮箱使用情况' : '查看邮箱使用情况';
+  });
+
+  document.addEventListener('DOMContentLoaded', initNotifications);
+</script>
+{% endblock %}

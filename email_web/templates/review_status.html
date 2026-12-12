@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+{% block title %}审核状态 · 小奥工作台{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/onboarding.css') }}?v=1">
+{% endblock %}
+{% block content %}
+<div class="glass-panel onboarding-card">
+  {% if application and application.status == 'rejected' %}
+    <h2>团队管理员申请未通过</h2>
+    <div class="alert alert-danger" role="alert">
+      <strong>驳回原因：</strong>{{ application.reject_reason or '信息填写不完整，请核对后重新提交。' }}
+    </div>
+    <p class="hint">你可以直接修改下方信息并重新提交审核；所填学院与导师信息严格保密，仅作平台内部统计。</p>
+    <form method="POST" action="{{ url_for('review_status') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-group">
+        <label for="re-team-name">申请创建的团队名称</label>
+        <input id="re-team-name" name="requested_team_name" class="form-control" required maxlength="120" value="{{ application.requested_team_name }}">
+      </div>
+      <div class="form-group">
+        <label for="re-college">所属学院（严格保密）</label>
+        <input id="re-college" name="college" class="form-control" required maxlength="120" value="{{ application.college }}">
+      </div>
+      <div class="form-group">
+        <label for="re-advisor">所属导师（严格保密）</label>
+        <input id="re-advisor" name="advisor" class="form-control" required maxlength="120" value="{{ application.advisor }}">
+      </div>
+      <div class="form-group">
+        <label for="re-qq">联系 QQ（选填）</label>
+        <input id="re-qq" name="contact_qq" class="form-control" maxlength="40" value="{{ application.contact_qq or '' }}">
+      </div>
+      <div class="wizard-actions">
+        <button type="submit" class="btn">修改并重新提交审核</button>
+        <a class="btn btn-outline" href="{{ url_for('logout') }}">退出登录</a>
+      </div>
+    </form>
+  {% else %}
+    <h2>团队管理员申请审核中</h2>
+    <div class="privacy-callout" role="status">
+      <p style="margin:0 0 8px;"><strong>当前状态：</strong>系统管理员正在审核你创建的团队 <strong>「{{ application.requested_team_name if application else '待审核团队' }}」</strong>。</p>
+      <p style="margin:0;">审核通过后重新登录（或刷新本页），将自动进入 3 步极简引导向导配置邮箱与腾讯会议。</p>
+    </div>
+    <div class="support-footer-bar">
+      如需加急审核或有疑问，请联系系统管理员 <strong></strong>（催审请备注账号 <code>{{ current_user.username }}</code>）。
+    </div>
+    <div class="wizard-actions">
+      <a class="btn btn-outline" href="{{ url_for('review_status') }}">刷新审核状态</a>
+      <a class="btn btn-outline" href="{{ url_for('ai_hub.page') }}">先逛逛 AI 情报</a>
+      <a class="btn btn-outline" href="{{ url_for('logout') }}">退出登录</a>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

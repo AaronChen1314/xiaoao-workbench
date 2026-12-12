@@ -1,0 +1,64 @@
+<form method="post"{% if is_modal %} action="{{ url_for('module_member_new') }}"{% endif %} id="{{ form_id or 'member-new-form' }}" data-member-new-form>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="form-row">
+    <div class="form-group">
+      <label for="{{ (form_id or 'member-new-form') }}-account">账号</label>
+      <input class="form-control" id="{{ (form_id or 'member-new-form') }}-account" name="username" maxlength="80" value="{{ values.get('username', '') if values else '' }}" required autocomplete="off" placeholder="例：member01 或 QQ 号">
+    </div>
+    <div class="form-group">
+      <label for="{{ (form_id or 'member-new-form') }}-name">姓名</label>
+      <input class="form-control" id="{{ (form_id or 'member-new-form') }}-name" name="display_name" maxlength="120" value="{{ values.get('display_name', '') if values else '' }}" placeholder="便于会议邀请和联系人查找">
+    </div>
+  </div>
+  {% if current_user.is_system_admin %}
+  <div class="form-group">
+    <label for="{{ (form_id or 'member-new-form') }}-team">所属管理员 / 团队</label>
+    <select class="form-control" id="{{ (form_id or 'member-new-form') }}-team" name="parent_admin_id" required>
+      <option value="">请选择团队</option>
+      {% set selected_owner = values.get('parent_admin_id', '') if values else default_owner_id|default('') %}
+      {% for admin in admins %}
+      <option value="{{ admin.id }}" {% if selected_owner|string == admin.id|string %}selected{% endif %}>{{ admin.display_name or admin.username }}</option>
+      {% endfor %}
+    </select>
+  </div>
+  {% else %}
+  <p class="hint">归属团队：{{ current_user.effective_team_label }}</p>
+  {% endif %}
+  <label data-new-template-choice hidden>
+    套用权限模板
+    <select class="form-control" data-new-template data-account="{{ current_user.id }}"></select>
+  </label>
+  <fieldset class="section-box">
+    <legend>可使用的邮箱</legend>
+    {% if emails %}
+    <div class="module-actions" style="margin-top:0;margin-bottom:8px">
+      <button type="button" class="btn btn-xs btn-outline" data-modal-email-all>全选邮箱</button>
+      <button type="button" class="btn btn-xs btn-outline" data-modal-email-clear>清空</button>
+    </div>
+    {% endif %}
+    <div class="module-email-options">
+      {% set selected_vals = values.getlist('allowed_emails') if values and values.getlist is defined else [] %}
+      {% for email in emails %}
+      <label><input type="checkbox" name="allowed_emails" value="{{ email.id }}" {% if email.id|string in selected_vals %}checked{% endif %}> {{ email.display_name }} <small>{{ email.email_address }}</small></label>
+      {% else %}
+      <p class="hint">暂无可授权的邮箱。可先新增成员，稍后在「邮件管理」或「批量管理与授权」中配置。</p>
+      {% endfor %}
+    </div>
+  </fieldset>
+  <fieldset class="section-box">
+    <legend>会议权限</legend>
+    {% set booking_checked = (values and values.get('member_booking_access') == '1') or (not values and (default_booking or (request.method == 'GET' and request.args.get('from') == 'meetings'))) %}
+    <label><input type="checkbox" name="member_booking_access" value="1" {% if booking_checked %}checked{% endif %}> 允许预约腾讯会议</label>
+    <p class="hint">开启后可在网站或已绑定的 QQ 中预约会议；{% if current_user.is_system_admin %}共用腾讯会议账号重新授权可在团队设置中单独分配。{% else %}仅作用于本团队新成员，可随时在会议管理或成员详情中修改或撤销。{% endif %}</p>
+  </fieldset>
+  <details class="section-box">
+    <summary>补充备注</summary>
+    <label for="{{ (form_id or 'member-new-form') }}-note">说明</label>
+    <input class="form-control" name="note" id="{{ (form_id or 'member-new-form') }}-note" maxlength="255" value="{{ values.get('note', '') if values else '' }}">
+  </details>
+  <div class="module-actions" style="justify-content:flex-end">
+    {% if is_modal %}<button type="button" class="btn btn-sm btn-outline" data-close-member-modal>取消</button>{% endif %}
+    <button class="btn btn-sm" type="submit" data-member-submit>新增并保存所选权限</button>
+  </div>
+  <p class="hint" data-member-result role="status" aria-live="polite"></p>
+</form>

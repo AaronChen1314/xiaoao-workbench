@@ -1,0 +1,148 @@
+{% extends 'base.html' %}
+{% block title %}团队配置引导 · 小奥工作台{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/onboarding.css') }}?v=1">
+{% endblock %}
+{% block content %}
+<main class="glass-panel onboarding-card" id="team-onboarding-app" data-initial-step="{{ state.current_step or 1 }}">
+  <div class="admin-heading">
+    <div>
+      <h1>欢迎创建团队「{{ team.name }}」</h1>
+      <p class="hint">按下面 3 步完成基础配置即可让团队成员正常使用；不急可点「暂跳过」。</p>
+    </div>
+    <span class="badge" id="wizard-progress-label">当前第 {{ state.current_step or 1 }} / 3 步</span>
+  </div>
+
+  <div class="stepper-bar" role="tablist" aria-label="团队配置进度">
+    <button type="button" class="stepper-node {{ 'is-done' if state.mail_step_status == 'configured' else '' }}" data-step-node="1">
+      <span class="stepper-num">1</span>
+      <span><strong>配置邮件获取</strong><br><small>{{ '已配置' if state.mail_step_status == 'configured' else ('已跳过' if state.mail_step_status == 'skipped' else '待配置') }}</small></span>
+    </button>
+    <button type="button" class="stepper-node {{ 'is-done' if state.meeting_step_status == 'configured' else '' }}" data-step-node="2">
+      <span class="stepper-num">2</span>
+      <span><strong>配置腾讯会议</strong><br><small>{{ '已配置' if state.meeting_step_status == 'configured' else ('已跳过' if state.meeting_step_status == 'skipped' else '待配置') }}</small></span>
+    </button>
+    <button type="button" class="stepper-node {{ 'is-done' if state.completed_at else '' }}" data-step-node="3">
+      <span class="stepper-num">3</span>
+      <span><strong>连通测试与完成</strong><br><small>{{ '已完成' if state.completed_at else '最后一步' }}</small></span>
+    </button>
+  </div>
+
+  <!-- Step 1: 邮件获取 -->
+  <section id="wizard-step-1" class="section-box">
+    <h3>步骤 1：配置团队邮箱</h3>
+    <form id="onboarding-mail-form">
+      <div class="form-group">
+        <label for="ob-mail-name">邮箱备注名</label>
+        <input id="ob-mail-name" class="form-control" value="{{ mailbox_summary.display_name if mailbox_summary else '' }}" placeholder="例如：课题组公共邮箱 1">
+      </div>
+      <div class="form-group">
+        <label for="ob-mail-addr">邮箱地址</label>
+        <input id="ob-mail-addr" type="email" class="form-control" required value="{{ mailbox_summary.email_address if mailbox_summary else '' }}" placeholder="如 member@example.com">
+      </div>
+      <div class="form-group">
+        <label for="ob-mail-code">POP3 授权码
+          <span class="help-bubble" title="QQ 邮箱网页版 → 设置 → 账户 → 开启 POP3/SMTP 服务后生成的 16 位字母授权码，不是 QQ 登录密码">?</span>
+        </label>
+        <div class="password-field">
+          <input id="ob-mail-code" type="password" class="form-control" value="{{ mailbox_summary.auth_code_mask if mailbox_summary and mailbox_summary.has_auth_code else '' }}" placeholder="填入 16 位授权码（非登录密码）">
+          <button type="button" class="password-toggle" aria-label="显示授权码">◎</button>
+        </div>
+      </div>
+      <details style="margin-bottom: 12px;">
+        <summary style="cursor:pointer;font-size:13px;">如何获取 16 位邮箱授权码？（30 秒图文步骤）</summary>
+        <ol class="hint" style="margin:8px 0 0;padding-left:20px;">
+          <li>电脑浏览器登录 <code>mail.qq.com</code>，点击顶部「设置」→「账户」。</li>
+          <li>向下找到「POP3/IMAP/SMTP/Exchange/CardDAV/CalDAV 服务」，点击开启「POP3/SMTP 服务」。</li>
+          <li>按提示发送短信后，复制弹出窗口中的 <strong>16 位英文授权码</strong> 粘贴到上方输入框即可。</li>
+        </ol>
+      </details>
+      <details style="margin-bottom: 12px;">
+        <summary style="cursor:pointer;font-size:13px;">高级端口设置（非 QQ 邮箱可展开修改）</summary>
+        <div class="form-row" style="margin-top:8px;">
+          <div class="form-group"><label for="ob-mail-host">POP3 主机</label><input id="ob-mail-host" class="form-control" value="{{ mailbox_summary.pop_host if mailbox_summary else 'pop.qq.com' }}"></div>
+          <div class="form-group"><label for="ob-mail-port">SSL 端口</label><input id="ob-mail-port" type="number" class="form-control" value="{{ mailbox_summary.pop_port if mailbox_summary else 995 }}"></div>
+        </div>
+      </details>
+      <div id="onboarding-mail-status" hidden role="status"></div>
+      <div class="wizard-actions">
+        <button type="submit" class="btn" id="onboarding-mail-test-btn">保存并一键测试连接</button>
+        <button type="button" class="btn btn-outline" id="onboarding-mail-next" {% if state.mail_step_status != 'configured' %}hidden{% endif %}>进入下一步 →</button>
+        <button type="button" class="btn btn-outline" data-skip-step="1">暂跳过此步</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Step 2: 腾讯会议 -->
+  <section id="wizard-step-2" class="section-box" hidden>
+    <h3>步骤 2：配置腾讯会议预约
+      <span class="help-bubble" title="推荐直接扫码授权，个人/教育版账号均可用；已有企业 OpenAPI 密钥可切换右侧模式">?</span>
+    </h3>
+    <div class="signup-tabs" role="tablist">
+      <button type="button" class="signup-tab-btn {{ 'is-active' if not meeting_summary or meeting_summary.provider_mode != 'openapi' else '' }}" data-meeting-mode="tmeet_oauth">扫码授权（推荐）</button>
+      <button type="button" class="signup-tab-btn {{ 'is-active' if meeting_summary and meeting_summary.provider_mode == 'openapi' else '' }}" data-meeting-mode="openapi">企业 OpenAPI 密钥</button>
+    </div>
+
+    <div id="ob-meeting-oauth-pane" {% if meeting_summary and meeting_summary.provider_mode == 'openapi' %}hidden{% endif %}>
+      <p class="hint">点击生成授权链接，使用手机微信/腾讯会议扫码确认后，仅用于本团队预约会议（与其他团队完全隔离）。</p>
+      <div class="wizard-actions">
+        <button type="button" class="btn" id="ob-oauth-start-btn">生成扫码授权链接</button>
+        <a id="ob-oauth-link" class="btn btn-outline" target="_blank" rel="noopener" hidden>打开腾讯会议授权页 ↗</a>
+      </div>
+    </div>
+
+    <div id="ob-meeting-openapi-pane" {% if not meeting_summary or meeting_summary.provider_mode != 'openapi' %}hidden{% endif %}>
+      <form id="ob-openapi-form">
+        <div class="form-row">
+          <div class="form-group"><label for="ob-api-appid">AppId</label><input id="ob-api-appid" class="form-control" value="{{ meeting_summary.api_app_id if meeting_summary else '' }}" placeholder="腾讯会议 AppId"></div>
+          <div class="form-group"><label for="ob-api-sdkid">SdkId（选填）</label><input id="ob-api-sdkid" class="form-control" value="{{ meeting_summary.api_sdk_id if meeting_summary else '' }}" placeholder="如无可留空"></div>
+        </div>
+        <div class="form-group">
+          <label for="ob-api-secretid">SecretId（加密保存，不回传明文）</label>
+          <input id="ob-api-secretid" type="password" class="form-control" value="{{ meeting_summary.secret_id_mask if meeting_summary else '' }}" placeholder="输入 SecretId">
+        </div>
+        <div class="form-group">
+          <label for="ob-api-secretkey">SecretKey（加密保存，不回传明文）</label>
+          <input id="ob-api-secretkey" type="password" class="form-control" value="{{ meeting_summary.secret_key_mask if meeting_summary else '' }}" placeholder="输入 SecretKey">
+        </div>
+        <button type="submit" class="btn">加密保存密钥</button>
+      </form>
+    </div>
+
+    <div id="ob-meeting-status" hidden role="status" style="margin-top:12px;"></div>
+    <div class="wizard-actions">
+      <button type="button" class="btn btn-outline" id="onboarding-meeting-next" {% if state.meeting_step_status != 'configured' %}hidden{% endif %}>进入下一步 →</button>
+      <button type="button" class="btn btn-outline" data-skip-step="2">暂跳过此步</button>
+    </div>
+  </section>
+
+  <!-- Step 3: 连通性测试与完成 -->
+  <section id="wizard-step-3" class="section-box" hidden>
+    <h3>步骤 3：连通性测试与完成</h3>
+    <div class="health-grid">
+      <div class="health-card">
+        <strong>邮件获取通道</strong>
+        <p id="ob-health-mail" class="hint" style="margin:6px 0 0;">{{ '已配置（点击下方一键测试实时核验）' if mailbox_summary else '暂未配置（已跳过）' }}</p>
+      </div>
+      <div class="health-card">
+        <strong>腾讯会议通道</strong>
+        <p id="ob-health-meeting" class="hint" style="margin:6px 0 0;">{{ '已配置（点击下方一键测试实时核验）' if meeting_summary else '暂未配置（已跳过）' }}</p>
+      </div>
+    </div>
+    <div class="wizard-actions">
+      <button type="button" class="btn" id="ob-test-all-btn">一键全部测试</button>
+      <button type="button" class="btn btn-outline" id="ob-gen-invite-btn">生成团队邀请码（发给成员加入）</button>
+      <button type="button" class="btn" id="ob-complete-btn">完成并进入管理工作台</button>
+      <button type="button" class="btn btn-outline" data-skip-step="all">稍后配置</button>
+    </div>
+    <div id="ob-invite-output" class="privacy-callout" hidden style="margin-top:12px;"></div>
+  </section>
+
+  <aside class="support-footer-bar" aria-label="人工配置支持">
+    配置遇到困难？联系系统管理员 <strong></strong>（提供<strong>无偿腾讯会议远程指导</strong>，手把手协助配置完成）。
+  </aside>
+</main>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='team-onboarding.js') }}?v=1" defer></script>
+{% endblock %}

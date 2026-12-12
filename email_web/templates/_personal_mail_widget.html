@@ -1,0 +1,61 @@
+<form id="{{ widget_prefix }}-mail-form" novalidate>
+  <div class="form-group">
+    <label for="{{ widget_prefix }}-mail-addr">邮箱地址</label>
+    <input id="{{ widget_prefix }}-mail-addr"
+           type="text"
+           inputmode="email"
+           class="form-control"
+           value="{{ personal_email.email_address if personal_email else '' }}"
+           placeholder="例如：member@example.com"
+           autocomplete="email">
+    <p class="pb-field-hint">请填写包含 @ 和域名的完整邮箱地址。</p>
+  </div>
+  <div class="form-group">
+    <div class="pb-label-row">
+      <label for="{{ widget_prefix }}-mail-code">POP3 授权码{% if show_encrypted_label %}（加密保存）{% endif %}</label>
+      <button type="button" class="pb-help-link" id="{{ widget_prefix }}-pop3-help-btn" aria-expanded="false" aria-controls="{{ widget_prefix }}-pop3-help-box">如何获取 POP3 授权码？</button>
+    </div>
+    <div class="password-field">
+      <input id="{{ widget_prefix }}-mail-code"
+             type="password"
+             class="form-control"
+             value="{{ personal_email.auth_code_mask if (show_masked_code and personal_email and personal_email.has_auth_code) else '' }}"
+             placeholder="请输入邮箱 POP3 授权码"
+             autocomplete="new-password">
+      <button type="button" class="password-toggle" aria-label="显示密码">◎</button>
+    </div>
+    <p class="pb-field-hint">填写邮箱设置中生成的 POP3 授权码，而非邮箱登录密码。</p>
+    <div class="pb-help-box" id="{{ widget_prefix }}-pop3-help-box" hidden>
+      <strong id="{{ widget_prefix }}-pop3-help-title">QQ 邮箱获取 POP3 授权码步骤</strong>
+      <ol id="{{ widget_prefix }}-pop3-help-list"></ol>
+    </div>
+  </div>
+  {% if show_advanced %}
+  <details class="pb-advanced">
+    <summary>高级：自定义 POP3 服务器与端口</summary>
+    <div class="form-row" style="margin-top:8px;">
+      <div class="form-group">
+        <label for="{{ widget_prefix }}-mail-host">POP3 主机</label>
+        <input id="{{ widget_prefix }}-mail-host" class="form-control" value="{{ personal_email.pop_host if personal_email else 'pop.qq.com' }}" placeholder="自动识别（如 pop.qq.com）">
+      </div>
+      <div class="form-group">
+        <label for="{{ widget_prefix }}-mail-port">端口</label>
+        <input id="{{ widget_prefix }}-mail-port" type="number" class="form-control" value="{{ personal_email.pop_port if personal_email else 995 }}" placeholder="995">
+      </div>
+    </div>
+  </details>
+  {% endif %}
+  <div class="pb-actions">
+    {% if show_prev %}
+    <button type="button" class="btn btn-outline" id="{{ widget_prefix }}-step2-prev-form">上一步</button>
+    {% endif %}
+    {% if show_skip %}
+    <button type="button" class="btn btn-outline" id="{{ widget_prefix }}-btn-skip-mail-form">暂时跳过</button>
+    {% endif %}
+    <button type="submit" class="btn {{ 'btn-sm' if compact_buttons else '' }}" id="{{ widget_prefix }}-mail-submit">{{ submit_label|default('保存并测试') }}</button>
+    {% if show_next_meeting %}
+    <button type="button" class="btn btn-sm btn-outline" data-next-step="step-meeting">下一步：腾讯会议 →</button>
+    {% endif %}
+  </div>
+  <p id="{{ widget_prefix }}-mail-msg" class="pb-msg" role="status" hidden></p>
+</form>

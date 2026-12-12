@@ -1,0 +1,4 @@
+{% macro member_return() -%}
+  {% set anchor = request.args.get('members_anchor')|int %}
+  {{ url_for('module_members', q=request.args.get('members_q'), team=request.args.get('members_team'), status=request.args.get('members_status'), role=request.args.get('members_role'), page=(request.args.get('members_page')|int or none), _anchor=('member-' ~ anchor if anchor else 'member-list')) }}
+{%- endmacro %}

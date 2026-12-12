@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% block title %}加入团队{% endblock %}
+{% block content %}
+<div class="glass-panel dashboard-panel">
+  <h2>加入团队</h2>
+  {% if preview %}
+  <p>{{ preview.team_name }} · {{ preview.invite_label }} · {{ preview.approval_mode_label }}</p>
+  {% if not current_user.is_authenticated %}
+    <a href="{{ url_for('login', next=request.path) }}">登录后继续</a>
+  {% elif already_in_team %}
+    <p>管理员账号请通过团队交接管理关系。</p>
+  {% else %}
+    <form id="join-team-link" method="post" action="{{ url_for('api_personal_join_team') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="invite_code" value="{{ raw_code }}">
+      <button type="submit" class="btn">确认{{ '申请' if preview.approval_mode == 'review' else '加入' }}</button>
+    </form>
+    <p id="join-team-result" role="status"></p>
+  {% endif %}
+  {% else %}<p role="status">{{ error }}</p>{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById('join-team-link')?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button');
+  const output = document.getElementById('join-team-result');
+  button.disabled = true;
+  try {
+    const response = await fetch(form.action, {
+      method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrfToken},
+      body: JSON.stringify({invite_code: form.elements.invite_code.value}),
+    });
+    const result = await response.json();
+    output.textContent = result.message || result.error;
+    if (result.joined) location.assign({{ url_for('meeting_page')|tojson }});
+  } catch {
+    output.textContent = '请求失败，请稍后重试。';
+  } finally {
+    button.disabled = false;
+  }
+});
+</script>
+{% endblock %}

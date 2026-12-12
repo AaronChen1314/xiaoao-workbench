@@ -1,0 +1,33 @@
+{% if next_meeting %}
+<section class="section-box meeting-next-card" aria-labelledby="meeting-next-title">
+  <div class="meeting-next-main">
+    <span class="meeting-next-eyebrow">下一场会议</span>
+    <h3 id="meeting-next-title">{{ next_meeting.title }}</h3>
+    <p class="meeting-next-time">{{ next_meeting.start_time|bj_time('%Y-%m-%d %H:%M') }} – {{ next_meeting.end_time|bj_time('%H:%M') }}（北京时间）</p>
+    {% if next_meeting.provider_meeting_code %}
+    <p class="meeting-next-code">
+      <button type="button" class="btn-link copy-meeting" data-meeting-code="{{ next_meeting.provider_meeting_code }}" data-code="{{ next_meeting.provider_meeting_code }}" title="点击复制会议号">#腾讯会议：{{ next_meeting.provider_meeting_code }}</button>
+    </p>
+    {% endif %}
+  </div>
+  <div class="meeting-next-actions">
+    {% if next_meeting.provider_join_url %}
+    <a href="{{ next_meeting.provider_join_url }}" target="_blank" rel="noopener" class="btn">进入会议</a>
+    {% endif %}
+    {% if next_meeting.provider_meeting_code and next_meeting.provider_join_url %}
+    <button type="button" class="btn btn-sm btn-outline copy-meeting-all" data-details="【会议邀请】{{ next_meeting.title }}&#10;时间：{{ next_meeting.start_time|bj_time('%m月%d日 %H:%M') }}–{{ next_meeting.end_time|bj_time('%H:%M') }}（北京时间）&#10;会议号：#腾讯会议：{{ next_meeting.provider_meeting_code }}&#10;入会链接：{{ next_meeting.provider_join_url }}">复制邀请</button>
+    {% endif %}
+  </div>
+  <p class="hint meeting-copy-feedback" role="status" hidden></p>
+</section>
+{% else %}
+<section class="section-box meeting-next-card meeting-next-empty" aria-label="下一场会议">
+  <div class="meeting-next-main">
+    <span class="meeting-next-eyebrow">下一场会议</span>
+    <p class="hint" style="margin:4px 0 0;">当前没有即将开始的已确认会议，可在下方直接选择时间预约。</p>
+  </div>
+  <div class="meeting-next-actions">
+    <a href="#meeting-form" class="btn btn-sm btn-outline">立即预约会议</a>
+  </div>
+</section>
+{% endif %}

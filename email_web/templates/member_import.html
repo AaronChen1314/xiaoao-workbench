@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+{% from 'member_return_link.html' import member_return %}
+{% block title %}导入成员名单{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css', v=3) }}">{% endblock %}
+{% block content %}
+<main class="glass-panel module-panel">
+  <a href="{{ member_return() }}">← 成员与团队</a>
+  <h1>导入成员名单</h1>
+  <p class="hint">粘贴 CSV 或上传名单。账号必填，多个邮箱用顿号分隔。每次最多 200 行。</p>
+  {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" enctype="multipart/form-data" class="section-box">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="roster-team">所属团队</label>
+    <select id="roster-team" class="form-control" name="parent_admin_id" required>
+      <option value="">请选择团队</option>
+      {% for owner in owners %}<option value="{{ owner.id }}" {% if owner.id == owner_id %}selected{% endif %}>{{ owner.display_name or owner.username }}</option>{% endfor %}
+    </select>
+    <label for="roster-text">{{ '修正失败名单' if retry else '粘贴 CSV 名单' }}</label>
+    <textarea class="form-control" id="roster-text" name="roster" rows="6" spellcheck="false"
+      placeholder="账号,姓名,备注,邮箱">{{ retry or (pasted if not applied else '') }}</textarea>
+    <label for="roster-file">或上传 CSV / XLSX</label>
+    <input class="form-control" id="roster-file" name="user_file" type="file" accept=".csv,.xlsx">
+    <div class="module-actions">
+      <button class="btn btn-sm" name="step" value="preview">{{ '重新预检失败项' if retry else '预检名单' }}</button>
+      <a class="btn btn-sm btn-outline" href="{{ url_for('user_import_template') }}">下载 CSV 模板</a>
+    </div>
+  </form>
+  {% if plan %}
+  <section class="section-box" aria-labelledby="roster-results">
+    <h2 id="roster-results">{{ '导入结果' if applied else '预检结果' }}</h2>
+    <div class="table-wrap" role="region" aria-label="逐行结果" tabindex="0">
+      <table class="admin-table">
+        <thead><tr><th>行号</th><th>账号</th><th>邮箱</th><th>结果</th></tr></thead>
+        <tbody>{% for row in plan %}<tr><td>{{ row.row }}</td><td>{{ row['values'].username or '—' }}</td>
+          <td>{{ row['values'].emails or '—' }}</td><td>{{ row.reason }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    {% if token %}
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="parent_admin_id" value="{{ owner_id }}">
+      <input type="hidden" name="token" value="{{ token }}">
+      <input type="hidden" name="rows" value="{{ payload }}">
+      <button class="btn btn-sm" name="step" value="apply">确认新增通过预检的成员</button>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
+</main>
+{% endblock %}

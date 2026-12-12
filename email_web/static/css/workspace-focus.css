@@ -1,0 +1,303 @@
+/* Calm, light task pages. Dense administration keeps its established theme. */
+body.focused-workspace{height:auto;min-height:100vh}
+.focused-workspace .auth-card .developer-note{font-size:11px;text-align:center;margin:24px 0 0}
+.navbar{gap:20px;padding:12px max(24px,calc((100vw - 1120px)/2));background:rgba(250,250,252,.94);border-bottom:1px solid #d2d2d766;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}.navbar .brand{white-space:nowrap;font-size:16px;letter-spacing:-.4px;color:#1d1d1f}.navbar .brand span{color:#6e6e73;margin:0 3px}.navbar .nav-links{gap:14px;justify-content:flex-end}.navbar .nav-links a.primary-nav-link{font-size:13px;padding:9px 13px;border:1px solid transparent;color:#424245;white-space:nowrap;border-radius:999px}.navbar .nav-links a.primary-nav-link:hover{background:#e8e8ed;color:#1d1d1f}.navbar .nav-links a.primary-nav-link.is-current{border-color:transparent;background:#e8f2fc;color:#0066cc}.account-menu{position:relative;margin-left:12px;max-width:200px}.account-menu summary{list-style:none;cursor:pointer;color:#6e6e73;font-size:12px;padding:10px 4px;overflow-wrap:anywhere}.account-menu summary::-webkit-details-marker{display:none}.account-menu summary>span{margin-left:7px}.account-menu-items{position:absolute;right:0;top:100%;display:grid;gap:4px;padding:10px;width:190px;max-width:80vw;border:1px solid #d2d2d7;background:#fff;border-radius:16px;box-shadow:0 12px 36px #00000012}.navbar .account-menu-items a{border:0;padding:11px 12px;color:#424245;border-radius:8px}.navbar .account-menu-items a:hover{background:#f5f5f7;color:#0066cc}.navbar .account-menu-items a:last-child{border-top:1px solid #e8e8ed;border-radius:0;margin-top:3px;color:#6e6e73}.account-menu summary:focus-visible,.navbar a:focus-visible{outline:3px solid #0071e3;outline-offset:3px}
+body.focused-workspace{background:#f5f5f7;color:#1d1d1f;color-scheme:light;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}.focused-workspace .container{padding:48px 24px;min-height:calc(100vh - 64px)}.focused-workspace .glass-panel{background:#fff;border:0;border-radius:24px;box-shadow:0 4px 24px #00000003;backdrop-filter:none;-webkit-backdrop-filter:none;padding:36px}.focused-workspace .glass-panel h2{font-size:30px;font-weight:600;letter-spacing:-.8px;color:#1d1d1f}.focused-workspace .auth-card{max-width:460px;padding:42px 38px;margin-top:12px}.focused-workspace .auth-card h2{font-size:27px}.focused-workspace .subtitle,.focused-workspace .login-sub{color:#6e6e73;line-height:1.8;font-size:14px}.focused-workspace .developer-note{color:#6e6e73;line-height:1.7}.focused-workspace .auth-card form{margin-top:28px}.focused-workspace .form-group{margin-bottom:20px}.focused-workspace .form-group label,.focused-workspace label{color:#424245;font-size:13px}.focused-workspace .form-control{background:#fff;color:#1d1d1f;border:1px solid #86868b;border-radius:12px;padding:12px 14px;font-size:15px;min-height:46px}.focused-workspace .form-control::placeholder{color:#6e6e73}.focused-workspace .form-control:focus{outline:3px solid #0071e340;outline-offset:1px;border-color:#0071e3;background:#fff}.focused-workspace .form-control:disabled{background:#f5f5f7;color:#6e6e73;opacity:.8}.focused-workspace .password-toggle{color:#6e6e73;background:transparent}.focused-workspace .btn{background:#0071e3;color:#fff;border-radius:999px;box-shadow:none;font-weight:500;min-height:42px;padding:11px 18px}.focused-workspace .btn:hover{background:#0077ed;opacity:1}.focused-workspace .btn:disabled{background:#e8e8ed;color:#6e6e73;opacity:1}.focused-workspace .btn-sm,.focused-workspace .btn-xs{min-height:34px;font-size:12px;padding:8px 13px}.focused-workspace .btn-outline{background:transparent;color:#0066cc;border-color:#b5cce5}.focused-workspace .btn-outline:hover{background:#eef5fd}.focused-workspace .btn-danger{background:#c5281c;color:#fff}.focused-workspace .btn-danger:hover{background:#aa2118}.focused-workspace .btn:focus-visible,.focused-workspace button:focus-visible,.focused-workspace summary:focus-visible{outline:3px solid #0071e3;outline-offset:3px}.focused-workspace a{color:#0066cc}.focused-workspace .hint,.focused-workspace .muted,.focused-workspace .message-text,.focused-workspace .status-text{color:#6e6e73;line-height:1.7}.focused-workspace .section-box{background:#f5f5f7;color:#1d1d1f;border:1px solid #e8e8ed;box-shadow:none;border-radius:16px}.focused-workspace .section-box h3{color:#1d1d1f;font-weight:550}.focused-workspace .badge{color:#424245;background:#e8e8ed}.focused-workspace .alert-warning{color:#854300;background:#fff7e8;border:1px solid #eacb91}.focused-workspace .alert-danger{color:#a12219;background:#fff1f0;border-color:#ecc1bc}.focused-workspace .alert-success{color:#166836;background:#eef8f0;border-color:#b5d7bf}
+.focused-workspace .extractor-header{margin-bottom:28px}.focused-workspace .extractor-header h2{font-size:32px}.focused-workspace .extractor-eyebrow{color:#6e6e73;font-size:12px;font-weight:450;letter-spacing:.4px;margin-bottom:10px}.focused-workspace .extractor-header-badge{color:#6e6e73;background:#f5f5f7;border:0;font-size:11px}.focused-workspace .chatgpt-reminder{color:#424245;background:#f5f5f7;border:0;border-radius:12px;font-size:12px;padding:14px 16px}.focused-workspace .extractor-workspace{gap:24px}.focused-workspace .extractor-controls,.focused-workspace .extractor-output{border:0;background:#f5f5f7;border-radius:18px;padding:24px}.focused-workspace .extractor-section-heading h3{color:#1d1d1f;font-weight:550;font-size:15px}.focused-workspace .extractor-step{background:#e3ebf7;color:#0066cc;border-radius:50%;font-weight:500}.focused-workspace .extractor-controls #fetch_btn{box-shadow:none;min-height:46px;font-size:15px;font-weight:500}.focused-workspace .result-box{background:#fff;border:1px solid #e8e8ed;border-radius:16px}.focused-workspace .result-box .label{color:#6e6e73}.focused-workspace .result-box .code-text{color:#1d1d1f;text-shadow:none;font-weight:550}.focused-workspace .result-box.success{border-color:#87b99a}.focused-workspace .result-box.error{border-color:#c6675e}.focused-workspace .result-box .message-text,.focused-workspace .result-box .status-text{color:#6e6e73}.focused-workspace .progress-track{background:#e8e8ed}.focused-workspace .progress-track span{background:#0071e3}.focused-workspace .progress-steps span{color:#6e6e73}.focused-workspace .progress-steps span.active{color:#0066cc}.focused-workspace .patience-tip{color:#854300}.focused-workspace .extractor-usage-details{border-color:#d2d2d7;border-radius:14px}.focused-workspace .extractor-usage-details>summary{color:#424245;font-size:13px;padding:18px}.focused-workspace .extractor-usage-details>summary span{color:#6e6e73}.focused-workspace .quota-hints,.focused-workspace .extractor-status .quota-hints,.focused-workspace .usage-summary,.focused-workspace .usage-card,.focused-workspace .usage-empty{background:#f5f5f7;border-color:#d2d2d7}.focused-workspace .quota-hints-title,.focused-workspace .quota-hint-name,.focused-workspace .quota-hint-label,.focused-workspace .usage-card-title{color:#1d1d1f}.focused-workspace .quota-hints-title small,.focused-workspace .quota-hints-note,.focused-workspace .quota-hint-detail,.focused-workspace .quota-empty,.focused-workspace .usage-summary-note,.focused-workspace .usage-summary-head p,.focused-workspace .usage-card-address,.focused-workspace .usage-inactive,.focused-workspace .usage-card span{color:#6e6e73}.focused-workspace .quota-hint{border-color:#d2d2d7}.focused-workspace .quota-hint.is-recommended{background:#eaf5ee;border-color:#b5d7bf}.focused-workspace .quota-hint-name em{color:#166836;background:#dcefe2}.focused-workspace .quota-dot{box-shadow:none}.focused-workspace .quota-green{background:#218246}.focused-workspace .quota-yellow{background:#a36b00}.focused-workspace .quota-red{background:#b8261e}.focused-workspace .quota-limit-btn{background:#fff1f0;color:#a12219;border-color:#c6675e}.focused-workspace .quota-revoke-btn{background:#fff;color:#0066cc;border-color:#b5cce5}.focused-workspace .quota-known{color:#a12219}.focused-workspace .usage-card strong,.focused-workspace .usage-summary-window{color:#0066cc}.focused-workspace .modal-card{background:#fff;color:#1d1d1f;border:1px solid #d2d2d7;box-shadow:0 20px 80px #00000026;border-radius:22px}.focused-workspace .modal-close{color:#6e6e73}.focused-workspace .notice-copy,.focused-workspace .quota-modal-time label{color:#6e6e73}.focused-workspace .quota-modal-time{background:#f5f5f7;border-color:#e8e8ed}.focused-workspace .quota-refresh-date,.focused-workspace .quota-refresh-hour,.focused-workspace .quota-refresh-minute{background:#fff;color:#1d1d1f;border-color:#86868b;color-scheme:light}
+.meeting-account-settings{margin:20px 0 26px}.meeting-account-settings>summary{cursor:pointer;list-style:none;padding:16px 18px;color:#b9cdd8;font-size:13px;border:1px solid #36505d;border-radius:12px;background:#192c36}.meeting-account-settings>summary::-webkit-details-marker{display:none}.meeting-account-settings>summary::after{content:'展开';float:right;color:#6e6e73}.meeting-account-settings[open]>summary::after{content:'收起'}.meeting-account-settings .section-box{margin-top:12px}.focused-workspace .meeting-account-settings>summary{color:#424245;background:#f5f5f7;border-color:#d2d2d7}.focused-workspace .meeting-wide>.login-sub{font-size:14px;margin-top:10px;margin-bottom:30px;text-wrap:balance}.focused-workspace .calendar-days button,.focused-workspace .calendar-slots button{background:#fff;color:#424245;border-color:#d2d2d7;min-height:36px;border-radius:8px}.focused-workspace .calendar-days .today{background:#fff7ed;border-color:#d97706;color:#9a3412;outline:none;font-weight:700}.focused-workspace .calendar-days .selected{background:#e8f2fc;border-color:#0071e3;color:#0066cc}.focused-workspace .calendar-days .today.selected{background:#e8f2fc;border-color:#0071e3;color:#0066cc;box-shadow:inset 0 0 0 1px #0071e3,0 0 0 2px #d97706}.focused-workspace .calendar-days span{color:#6e6e73}.focused-workspace .calendar-slots button.busy,.focused-workspace .calendar-slots button:disabled{color:#a12219;background:#fff1f0;border-color:#ecc1bc;opacity:1}.focused-workspace .calendar-slots button.past,.focused-workspace .calendar-slots button.past:disabled{color:#6e6e73;background:#e8e8ed;opacity:.65}.focused-workspace .calendar-days button:disabled{color:#6e6e73;background:#e8e8ed;opacity:.65}.focused-workspace .history-item{background:#f5f5f7;border-color:#e8e8ed;padding:18px;gap:12px;border-radius:16px}.focused-workspace .history-item strong{color:var(--site-text,#1d1d1f)!important}.focused-workspace .history-item .hist-meta{color:var(--site-muted,#59616e)}.focused-workspace .history-item .hint{font-size:12px}.focused-workspace .meeting-progress{background:#eef5fd;border-color:#b5cce5}.focused-workspace .meeting-progress-head strong{color:#0066cc}.focused-workspace .meeting-progress-head span{color:#6e6e73}.focused-workspace .meeting-progress-track{background:#dbe8f7}.focused-workspace .meeting-progress-track span{background:#0071e3}
+@media(max-width:760px){.navbar{padding:12px 20px;flex-wrap:wrap;gap:8px}.navbar .brand{font-size:15px}.navbar .nav-links{width:100%;justify-content:flex-start;gap:8px}.navbar .nav-links a.primary-nav-link{font-size:12px;padding:8px 12px}.account-menu{margin-left:auto;max-width:40%}.account-menu summary{font-size:12px}.account-menu-items{z-index:30}.focused-workspace .container{padding:24px 16px}.focused-workspace .glass-panel{padding:24px;border-radius:20px}.focused-workspace .auth-card{padding:30px 24px;margin-top:8px}.focused-workspace .auth-card h2{font-size:24px}.focused-workspace .extractor-header{align-items:flex-start}.focused-workspace .extractor-header h2{font-size:27px}.focused-workspace .extractor-header-badge{display:none}.focused-workspace .extractor-controls,.focused-workspace .extractor-output{padding:20px}.focused-workspace .meeting-wide{padding:22px}.focused-workspace .form-row{grid-template-columns:1fr}.focused-workspace .meeting-workspace{gap:16px}}
+@media(prefers-reduced-motion:reduce){.focused-workspace *{transition:none!important;animation:none!important}}
+/* Mobile task flow: comfortable controls, bounded overlays and safe-area spacing. */
+@media(max-width:760px){
+  .navbar{padding:12px max(16px,env(safe-area-inset-right)) 12px max(16px,env(safe-area-inset-left));padding-top:max(12px,env(safe-area-inset-top))}
+  .navbar .nav-links{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+  .navbar .nav-links a.primary-nav-link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;box-sizing:border-box;padding:8px 11px;font-size:13px}
+  .account-menu{margin-left:auto;max-width:120px;min-width:44px}
+  .account-menu summary{min-height:44px;line-height:44px;padding:0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .account-menu-items{width:min(260px,calc(100vw - 32px));max-width:calc(100vw - 32px);max-height:65vh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  .navbar .account-menu-items a{min-height:44px;box-sizing:border-box;display:flex;align-items:center}
+  .focused-workspace .container{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right));padding-bottom:max(24px,env(safe-area-inset-bottom))}
+  .focused-workspace .glass-panel{min-width:0;padding:22px 18px}
+  .focused-workspace .auth-card{padding:30px 24px}
+  .focused-workspace .form-control,.focused-workspace .quota-refresh-date,.focused-workspace .quota-refresh-hour,.focused-workspace .quota-refresh-minute{font-size:16px;min-height:48px;min-width:0;max-width:100%;box-sizing:border-box}
+  .focused-workspace .btn,.focused-workspace .quota-limit-btn,.focused-workspace .quota-revoke-btn{min-height:44px;line-height:1.4;white-space:normal;box-sizing:border-box}
+  .focused-workspace button,.navbar a,.navbar summary{touch-action:manipulation}
+  .focused-workspace .password-toggle{width:44px;height:44px;line-height:44px;right:3px}
+  .focused-workspace .password-field .form-control{padding-right:52px}
+  .focused-workspace .extractor-workspace{grid-template-columns:minmax(0,1fr);gap:16px}
+  .focused-workspace .extractor-controls,.focused-workspace .extractor-output{padding:18px;min-width:0}
+  .focused-workspace .select-copy-row{display:flex;flex-direction:column;align-items:stretch;gap:10px}
+  .focused-workspace .extractor-controls .select-copy-row select{flex:0 0 auto;min-width:0}
+  .focused-workspace .select-copy-row .btn{width:100%;flex:0 0 auto}
+  .focused-workspace .extractor-support{min-width:0}
+  .focused-workspace .extractor-usage-details>summary{line-height:1.7;padding:16px}
+  .focused-workspace .extractor-usage-details>summary span{display:block;margin:4px 0 0}
+  .focused-workspace .meeting-workspace{grid-template-columns:minmax(0,1fr)}
+  .focused-workspace .meeting-controls,.focused-workspace .meeting-calendar-column{min-width:0}
+  .focused-workspace #meeting-calendar{padding:16px 10px}
+  .focused-workspace .calendar-toolbar{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  .focused-workspace #calendar-month{grid-column:1/-1;grid-row:1;text-align:center;padding:5px 0}
+  .focused-workspace .calendar-toolbar .btn{min-width:0;width:100%;padding-inline:5px}
+  .focused-workspace .calendar-days{gap:3px}
+  .focused-workspace .calendar-days button,.focused-workspace .calendar-slots button{min-height:44px;min-width:0;padding:8px 1px;font-size:12px}
+  .focused-workspace .calendar-slots{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+  .focused-workspace .meeting-controls #submit-meeting,.focused-workspace .meeting-controls #series-meeting{width:100%}
+  .focused-workspace .history-item{min-width:0;padding:16px;gap:10px}
+  .focused-workspace .history-item a,.focused-workspace .history-item span,.focused-workspace .history-item strong{overflow-wrap:anywhere}
+  .focused-workspace .history-item .btn{min-height:44px}
+  .focused-workspace .modal-card{width:calc(100vw - 24px);max-height:calc(100vh - 32px);padding:24px 20px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  .focused-workspace .modal-close{width:44px;height:44px;right:4px;top:4px}
+  .focused-workspace .modal-card h3{padding-right:25px}
+  .focused-workspace .quota-refresh-date{width:100%;margin-bottom:10px}
+  .focused-workspace .quota-refresh-wheel{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+  .focused-workspace .quota-modal-actions{display:grid;grid-template-columns:1fr 1fr}
+  .focused-workspace .toast-container{left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));top:110px;max-width:none}
+  .focused-workspace .toast{overflow-wrap:anywhere}
+  .focused-workspace .toast-close{flex:0 0 44px;min-height:44px}
+  #qq-assistant-admin .qq-assistant-form{grid-template-columns:minmax(0,1fr)}
+  #qq-assistant-admin .btn{min-height:44px}
+  .table-wrap{overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+}
+@supports(height:100dvh){@media(max-width:760px){.focused-workspace .modal-card{max-height:calc(100dvh - 32px - env(safe-area-inset-bottom))}.account-menu-items{max-height:calc(100dvh - 130px - env(safe-area-inset-bottom))}}}
+.focused-workspace .code-text,.focused-workspace [data-meeting-code]{user-select:text;-webkit-user-select:text}
+/* Tablets and landscape phones keep the same input and tap sizing. */
+@media(max-width:980px),(pointer:coarse){.focused-workspace .form-control,.focused-workspace .quota-refresh-date,.focused-workspace .quota-refresh-hour,.focused-workspace .quota-refresh-minute{font-size:16px;min-height:48px}.focused-workspace .btn,.focused-workspace .calendar-days button,.focused-workspace .calendar-slots button,.focused-workspace .quota-select-btn{min-height:44px}.navbar .nav-links a.primary-nav-link,.account-menu summary{min-height:44px}.focused-workspace #series-panel>summary{min-height:44px;display:flex;align-items:center}.focused-workspace .password-toggle{width:44px;height:44px;line-height:44px}.focused-workspace .password-field .form-control{padding-right:52px}}
+@media(max-width:760px){.account-menu-items{box-sizing:border-box}.focused-workspace .modal-card{width:calc(100% - 24px)}.focused-workspace .quota-modal-actions .btn{padding-inline:10px;font-size:14px}}
+
+/* Pair mail text with theme surfaces instead of the legacy light-only colors. */
+html[data-site-theme] .dashboard-card :is(.quota-hints, .usage-summary, .usage-card, .usage-empty),
+html[data-site-theme] .quota-feedback-modal .quota-modal-time {
+  background: var(--site-panel-alt);
+  border-color: var(--site-border);
+}
+
+html[data-site-theme] .dashboard-card :is(.code-text, .extractor-usage-details > summary, .quota-hints-title, .quota-hint-name, .quota-hint-label, .usage-card-title),
+html[data-site-theme] .quota-feedback-modal .quota-modal-time label {
+  color: var(--site-text);
+}
+
+html[data-site-theme] .dashboard-card :is(.result-box .label, .message-text, .status-text, .progress-steps span, .extractor-usage-details > summary span, .quota-hints-title small, .quota-hint-detail, .usage-card-address, .usage-card span, .usage-empty) {
+  color: var(--site-muted);
+}
+
+html[data-site-theme] .dashboard-card :is(.extractor-step, .usage-summary-window, .progress-steps span.active) {
+  color: var(--site-accent);
+}
+
+html[data-site-theme] .dashboard-card .extractor-step {
+  background: var(--site-panel-alt);
+}
+
+html[data-site-theme] .dashboard-card .patience-tip {
+  color: var(--site-warning);
+}
+
+html[data-site-theme] .dashboard-card .quota-hint.is-recommended {
+  background: var(--site-panel);
+  border-color: var(--site-success);
+}
+
+html[data-site-theme] .dashboard-card .quota-hint-name em {
+  background: var(--site-panel-alt);
+  color: var(--site-success);
+}
+
+html[data-site-theme] .dashboard-card :is(.quota-limit-btn, .quota-revoke-btn) {
+  background: var(--site-panel);
+  border-color: currentColor;
+}
+
+html[data-site-theme] .dashboard-card :is(.quota-limit-btn, .quota-known, .result-box.danger .code-text) {
+  color: var(--site-danger);
+}
+
+html[data-site-theme] .dashboard-card .quota-revoke-btn {
+  color: var(--site-accent);
+}
+
+html[data-site-theme] .dashboard-card :is(.quota-limit-btn, .quota-revoke-btn):hover:not(:disabled) {
+  background: var(--site-panel-alt);
+  border-color: currentColor;
+}
+
+html[data-site-theme] .dashboard-card :is(button, select):disabled {
+  background: var(--site-panel-alt) !important;
+  border-color: var(--site-border) !important;
+  color: var(--site-muted) !important;
+  opacity: 1;
+}
+
+html[data-site-theme] .quota-feedback-modal :is(input, select) {
+  color-scheme: inherit;
+}
+
+/* Keep text and surfaces paired when changing the workspace theme. */
+html[data-site-theme] :is(.navbar .nav-links a, .form-control) {
+  transition-property: border-color, box-shadow;
+}
+
+html[data-site-theme] .focused-workspace .meeting-account-settings > summary::after,
+html[data-site-theme] .focused-workspace .calendar-days > span,
+html[data-site-theme] .focused-workspace .meeting-progress-head > span {
+  color: var(--site-muted);
+}
+
+html[data-site-theme] .focused-workspace #meeting-auth-status {
+  color: var(--site-text);
+  background: var(--site-panel) !important;
+}
+
+html[data-site-theme] .focused-workspace .meeting-progress {
+  background: var(--site-panel-alt);
+  border-color: var(--site-border);
+}
+
+html[data-site-theme] .focused-workspace .meeting-progress-track {
+  background: var(--site-panel);
+  border: 1px solid var(--site-border);
+}
+
+html[data-site-theme] .focused-workspace :is(.calendar-days, .calendar-slots) > button:disabled {
+  opacity: 1;
+}
+
+html[data-site-theme] .focused-workspace :is(.calendar-days > button:disabled, .calendar-slots > button.past) {
+  color: var(--site-muted) !important;
+  border-style: dashed;
+}
+
+html[data-site-theme] .admin-table tbody td {
+  background: var(--site-panel);
+}
+
+html[data-site-theme] .admin-table tbody tr:hover td,
+html[data-site-theme] .admin-panel .bulk-picker {
+  background: var(--site-panel-alt);
+  border-color: var(--site-border);
+}
+
+html[data-site-theme] .admin-panel :is(.batch-user-tools > summary, .pagination-tools > span) {
+  color: var(--site-muted);
+}
+
+html[data-site-theme] .admin-panel .bulk-picker-head > span {
+  color: var(--site-accent);
+}
+
+.member-filters .form-control {
+  min-height: 44px;
+}
+
+/* Keep action groups and long status text within narrow cards. */
+.meeting-next-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 16px 18px;
+}
+
+.meeting-next-card > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.meeting-next-card h3,
+.meeting-next-card p {
+  margin-block: 6px;
+}
+
+.meeting-next-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.meeting-next-actions .btn {
+  width: auto;
+  min-height: 44px;
+}
+
+.meeting-copy-feedback {
+  flex-basis: 100%;
+}
+
+.email-next-step,
+#meeting-message,
+#system-attention,
+.member-result-summary {
+  overflow-wrap: anywhere;
+}
+
+#system-attention li > small {
+  display: block;
+  margin-block: 4px;
+}
+
+.member-preview .module-actions {
+  margin-block-end: 0;
+}
+
+@media (max-width: 500px) {
+  .meeting-next-card > div,
+  .meeting-next-actions > .btn {
+    flex: 1 1 100%;
+  }
+
+  .member-preview .module-actions > .btn {
+    flex: 1 1 100%;
+  }
+}
+
+@supports (height: 100dvh) {
+  dialog.member-preview {
+    max-height: calc(100dvh - 24px);
+  }
+}
+
+.navbar .workspace-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    text-decoration: none;
+}
+.navbar .workspace-brand .workspace-brand-mark {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 25px;
+    height: 25px;
+    margin: 0;
+    border-radius: 7px;
+    background: var(--site-panel-alt, #e8eef7);
+    color: var(--site-text, #1d1d1f);
+    font-size: 12px;
+}
+.meeting-admin-filters.form-row,
+.meeting-admin-summary.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+    align-items: end;
+    gap: 12px;
+}
+.meeting-admin-filters label { min-width: 0; }
+.meeting-admin-summary { margin-block: 16px; }
+.meeting-admin-summary .stat-card {
+    display: grid;
+    align-content: center;
+    gap: 4px;
+    min-height: 75px;
+}
+.meeting-admin-summary strong { font-size: 1.35rem; }
+.meeting-admin-details { margin-block: 12px; }
+.meeting-admin-details summary { cursor: pointer; font-weight: 600; }
+.meeting-admin-groups {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+    gap: 16px;
+}
+.meeting-admin-overview { width: 100%; min-width: 0; max-width: 1120px; box-sizing: border-box; }
+.meeting-admin-table { overflow-x: auto; }
+.meeting-admin-table .table { min-width: 42rem; }

@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}设置登录密码{% endblock %}
+{% block content %}
+<div class="glass-panel auth-card">
+  <h2>设置登录密码</h2>
+  <p class="subtitle">首次使用只需设置一次。链接24小时有效，使用后立即失效。</p>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  <form method="POST" action="{{ url_for('activate_account') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="token" id="activation-token">
+    <div class="form-group"><label for="new-password">新密码（12～128个字符）</label><input class="form-control" id="new-password" type="password" name="password" minlength="12" maxlength="128" autocomplete="new-password" required></div>
+    <div class="form-group"><label for="confirm-password">再次输入密码</label><input class="form-control" id="confirm-password" type="password" name="confirm_password" minlength="12" maxlength="128" autocomplete="new-password" required></div>
+    <button type="submit" class="btn">设置密码</button>
+  </form>
+  <p class="hint">链接仅供本人使用，请勿转发。已有密码请直接登录。</p>
+</div>
+{% endblock %}
+{% block scripts %}<script>
+  document.getElementById('activation-token').value = new URLSearchParams(location.hash.slice(1)).get('token') || '';
+</script>{% endblock %}

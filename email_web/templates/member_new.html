@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% from 'member_return_link.html' import member_return %}
+{% block title %}新增成员与授权 · 小奥工作台{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css', v=7) }}">{% endblock %}
+{% block content %}
+<div class="glass-panel module-panel">
+  <div class="module-page-head">
+    <div>
+      <h1>新增成员与授权</h1>
+      <p class="hint">填写账号和姓名，选择需要的邮箱或会议预约权限。未选择的权限默认关闭。</p>
+    </div>
+    <div class="module-page-cta" style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="btn btn-sm btn-outline" href="{{ member_return() }}">成员与团队</a>
+      <a class="btn btn-sm btn-outline" href="{{ url_for('module_management', module='mail') }}">邮件管理</a>
+      <a class="btn btn-sm btn-outline" href="{{ url_for('module_management', module='meetings') }}">会议管理</a>
+    </div>
+  </div>
+  {% if error %}<div class="alert alert-danger" role="alert">{{ error }}</div>{% endif %}
+  {% with form_id='member-new-form', is_modal=false, default_booking=(request.args.get('from') == 'meetings') %}
+    {% include '_member_new_form.html' %}
+  {% endwith %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='member-new-modal.js', v=2) }}" defer></script>{% endblock %}

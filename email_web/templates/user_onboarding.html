@@ -1,0 +1,584 @@
+{% extends 'base.html' %}
+{% block title %}首次使用引导 · 小奥工作台{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/onboarding.css') }}?v=2">
+<style>
+  .uw-shell {
+    max-width: 540px;
+    margin: 24px auto;
+    padding: 24px;
+    box-sizing: border-box;
+  }
+  .uw-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .uw-progress {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .uw-progress-label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--site-accent, #086ad4);
+    white-space: nowrap;
+  }
+  .uw-progress-track {
+    flex: 1;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--site-border, #e2e8f0);
+    overflow: hidden;
+  }
+  .uw-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--site-accent, #086ad4);
+    transition: width .22s ease;
+  }
+  .uw-step {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .uw-shell [hidden] {
+    display: none !important;
+  }
+  .uw-title {
+    margin: 0;
+    font-size: 22px;
+    line-height: 1.3;
+  }
+  .uw-subtitle {
+    margin: 0;
+    font-size: 14px;
+    color: var(--site-muted, #667085);
+  }
+  .uw-choices {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-top: 4px;
+  }
+  .uw-choice-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 16px;
+    border-radius: 12px;
+    border: 1.5px solid var(--site-border, #d8e0ef);
+    background: var(--site-panel, #fff);
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color .16s ease, box-shadow .16s ease;
+  }
+  .uw-choice-card:hover,
+  .uw-choice-card.is-selected {
+    border-color: var(--site-accent, #086ad4);
+    box-shadow: 0 0 0 1px rgba(8, 106, 212, .16);
+  }
+  .uw-choice-card strong {
+    font-size: 15px;
+    color: var(--site-accent, #086ad4);
+  }
+  .uw-choice-card span {
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--site-muted, #667085);
+  }
+  .uw-panel {
+    padding: 16px;
+    border-radius: 12px;
+    border: 1px solid var(--site-border, #dce4f2);
+    background: var(--site-panel, #fff);
+  }
+  .uw-panel .form-group {
+    margin-bottom: 14px;
+  }
+  .uw-panel .form-group:last-of-type {
+    margin-bottom: 12px;
+  }
+  .uw-field-hint,
+  .pb-field-hint {
+    margin: 5px 0 0;
+    font-size: 12.5px;
+    color: var(--site-muted, #667085);
+  }
+  .pb-label-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+  .pb-label-row label {
+    margin: 0;
+  }
+  .pb-help-link {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--site-accent, #086ad4);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .pb-help-box {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #f8fafc;
+    border: 1px solid var(--site-border, #dce4f2);
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--site-text, #1f2937);
+  }
+  .pb-help-box[hidden] {
+    display: none !important;
+  }
+  .pb-help-box strong {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 13px;
+  }
+  .pb-help-box ol {
+    margin: 0;
+    padding-left: 18px;
+  }
+  .pb-help-box li + li {
+    margin-top: 3px;
+  }
+  .pb-meeting-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .uw-actions,
+  .pb-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 4px;
+  }
+  .uw-msg,
+  .pb-msg {
+    margin: 10px 0 0;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+  .uw-msg[hidden],
+  .pb-msg[hidden] {
+    display: none !important;
+  }
+  .uw-msg.is-error,
+  .pb-msg.is-error {
+    color: #b42318;
+  }
+  .uw-msg.is-success,
+  .pb-msg.is-success {
+    color: #067647;
+  }
+  .uw-status-badge,
+  .pb-status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 600;
+    background: #eff6ff;
+    color: #1d4ed8;
+  }
+  .uw-status-badge.is-ok,
+  .pb-status-badge.is-ok {
+    background: #ecfdf3;
+    color: #067647;
+  }
+  .uw-status-badge.is-err,
+  .pb-status-badge.is-err {
+    background: #fef3f2;
+    color: #b42318;
+  }
+  .pb-status-badge.is-pending {
+    background: #eff6ff;
+    color: #1d4ed8;
+  }
+  .uw-qr-box,
+  .pb-qr-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 10px;
+    margin: 10px 0;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid var(--site-border, #e2e8f0);
+  }
+  .uw-qr-box[hidden],
+  .pb-qr-box[hidden] {
+    display: none !important;
+  }
+  .uw-qr-img,
+  .pb-qr-img {
+    width: 184px;
+    height: 184px;
+    border-radius: 8px;
+    background: #fff;
+    padding: 6px;
+    border: 1px solid #e5e7eb;
+  }
+  .uw-bound-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #ecfdf3;
+    border: 1px solid #abefc6;
+    color: #067647;
+    font-size: 13.5px;
+  }
+  .uw-done-card {
+    text-align: center;
+    padding: 12px 4px 4px;
+  }
+  .uw-done-actions {
+    display: flex;
+    justify-content: center;
+    margin: 18px 0 12px;
+  }
+  @media (max-width: 580px) {
+    .uw-shell {
+      margin: 10px auto;
+      padding: 18px 16px;
+    }
+    .uw-choices {
+      grid-template-columns: 1fr;
+    }
+    .uw-actions {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .uw-actions .btn {
+      width: 100%;
+      justify-content: center;
+    }
+  }
+</style>
+{% endblock %}
+{% block content %}
+<main class="glass-panel onboarding-card uw-shell"
+      id="user-onboarding-app"
+      data-next="{{ next_path }}"
+      data-initial-step="{{ initial_step|default(1) }}"
+      data-email-bound="{{ '1' if personal_email_bound else '0' }}"
+      data-meeting-bound="{{ '1' if personal_meeting_bound else '0' }}">
+
+  <div class="uw-topbar" id="uw-topbar">
+    <div class="uw-progress" id="uw-progress">
+      <span class="uw-progress-label" id="uw-progress-label">步骤 1/3</span>
+      <div class="uw-progress-track" aria-hidden="true">
+        <div class="uw-progress-fill" id="uw-progress-fill" style="width:33.3%;"></div>
+      </div>
+    </div>
+    <button type="button" class="btn btn-xs btn-outline" id="uw-skip-all-btn">跳过引导</button>
+  </div>
+
+  <!-- Step 1: 团队选择 -->
+  <section class="uw-step" id="uw-step-1" aria-labelledby="uw-step1-title">
+    <div>
+      <h1 class="uw-title" id="uw-step1-title">欢迎使用小奥工作台</h1>
+      <p class="uw-subtitle">请选择是否加入已有团队。</p>
+    </div>
+
+    <div class="uw-choices" id="uw-step1-choices">
+      <button type="button"
+              class="uw-choice-card {{ 'is-selected' if prefill_invite_code or (latest_join_request and latest_join_request.status == 'pending') else '' }}"
+              id="uw-btn-choose-join">
+        <strong>加入已有团队</strong>
+        <span>输入团队邀请码</span>
+      </button>
+      <button type="button" class="uw-choice-card" id="uw-btn-choose-solo">
+        <strong>暂不加入</strong>
+        <span>以独立用户身份继续使用</span>
+      </button>
+    </div>
+
+    <div class="uw-panel" id="uw-join-box" {% if not (prefill_invite_code or (latest_join_request and latest_join_request.status == 'pending')) %}hidden{% endif %}>
+      {% if latest_join_request and latest_join_request.status == 'pending' %}
+      <p style="margin:0 0 10px;font-size:14px;">已提交加入团队「{{ latest_join_request.team.name if latest_join_request.team else '-' }}」的申请，等待团队管理员审核。</p>
+      <div class="uw-actions">
+        <button type="button" class="btn btn-sm" id="uw-pending-next-btn">进入工作台 →</button>
+        <button type="button" class="btn btn-sm btn-outline" id="uw-cancel-req-btn" data-req-id="{{ latest_join_request.id }}">撤销申请</button>
+      </div>
+      {% else %}
+      <form id="uw-join-form" novalidate>
+        <div class="form-group">
+          <label for="uw-invite-code">团队邀请码</label>
+          <input id="uw-invite-code" class="form-control" value="{{ prefill_invite_code }}" placeholder="输入团队邀请码" autocomplete="off">
+        </div>
+        <div class="form-group">
+          <label for="uw-join-note">姓名 / 备注</label>
+          <input id="uw-join-note" class="form-control" maxlength="200" placeholder="用于管理员核对身份（选填）">
+        </div>
+        <div class="uw-actions">
+          <button type="button" class="btn btn-sm btn-outline" id="uw-join-back-btn">上一步</button>
+          <button type="button" class="btn btn-sm btn-outline" id="uw-switch-solo-btn">暂不加入，独立使用</button>
+          <button type="submit" class="btn btn-sm" id="uw-join-submit">确认加入</button>
+        </div>
+        <p id="uw-join-msg" class="uw-msg" role="status" hidden></p>
+      </form>
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- Step 2: 个人邮箱设置 -->
+  <section class="uw-step" id="uw-step-2" aria-labelledby="uw-step2-title" hidden>
+    <div>
+      <h1 class="uw-title" id="uw-step2-title">绑定个人邮箱</h1>
+      <p class="uw-subtitle">用于邮件获取等功能，可跳过。</p>
+    </div>
+
+    {% if personal_email_bound and personal_email %}
+    <div class="uw-bound-banner" id="uw-mail-bound-banner">
+      <span>已绑定邮箱：<strong>{{ personal_email.email_address }}</strong></span>
+      <button type="button" class="btn btn-xs btn-outline" id="uw-mail-reconfig-btn">重新配置</button>
+    </div>
+    {% endif %}
+
+    <div class="uw-actions" id="uw-mail-choice-row" {% if personal_email_bound %}hidden{% endif %}>
+      <button type="button" class="btn btn-outline" id="uw-step2-prev">上一步</button>
+      <button type="button" class="btn btn-outline" id="uw-btn-skip-mail">暂时跳过</button>
+      <button type="button" class="btn" id="uw-btn-config-mail">配置邮箱</button>
+    </div>
+
+    {% if personal_email_bound %}
+    <div class="uw-actions" id="uw-mail-done-nav">
+      <button type="button" class="btn btn-outline" id="uw-step2-prev-bound">上一步</button>
+      <button type="button" class="btn" id="uw-step2-next">下一步 →</button>
+    </div>
+    {% endif %}
+
+    <div class="uw-panel" id="uw-mail-form-wrap" hidden>
+      {% with widget_prefix='uw', show_encrypted_label=false, show_masked_code=false, show_advanced=false, submit_label='保存并测试', compact_buttons=false, show_next_meeting=false, show_skip=true, show_prev=true %}
+        {% include '_personal_mail_widget.html' %}
+      {% endwith %}
+    </div>
+  </section>
+
+  <!-- Step 3: 腾讯会议设置 -->
+  <section class="uw-step" id="uw-step-3" aria-labelledby="uw-step3-title" hidden>
+    <div>
+      <h1 class="uw-title" id="uw-step3-title">绑定腾讯会议</h1>
+      <p class="uw-subtitle">用于会议预约及相关通知，可跳过。</p>
+    </div>
+
+    <div class="uw-panel">
+      {% with widget_prefix='uw', compact_buttons=false, show_meeting_entry=false, show_openapi_advanced=true, show_step_controls=true %}
+        {% include '_personal_meeting_widget.html' %}
+      {% endwith %}
+    </div>
+  </section>
+
+  <!-- Step 4: 完成设置 -->
+  <section class="uw-step uw-done-card" id="uw-step-4" aria-labelledby="uw-step4-title" hidden>
+    <h1 class="uw-title" id="uw-step4-title">设置完成</h1>
+    <p class="uw-subtitle">欢迎使用小奥工作台。</p>
+    <div class="uw-done-actions">
+      <button type="button" class="btn" id="uw-enter-dashboard-btn">进入工作台 →</button>
+    </div>
+    <p class="uw-subtitle" style="font-size:13px;">后续可在个人中心完善邮箱、腾讯会议或加入团队。</p>
+  </section>
+</main>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='personal-bindings.js', v=3) }}"></script>
+<script>
+(() => {
+  const root = document.getElementById('user-onboarding-app');
+  if (!root) return;
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  const nextPath = root.dataset.next || '/';
+
+  const steps = {
+    1: document.getElementById('uw-step-1'),
+    2: document.getElementById('uw-step-2'),
+    3: document.getElementById('uw-step-3'),
+    4: document.getElementById('uw-step-4'),
+  };
+  const topbar = document.getElementById('uw-topbar');
+  const progressLabel = document.getElementById('uw-progress-label');
+  const progressFill = document.getElementById('uw-progress-fill');
+  let meetingWidget = null;
+
+  async function postJson(url, body) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+      body: JSON.stringify(body || {})
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok && data.ok !== false, status: res.status, data };
+  }
+
+  function showMsg(id, ok, text) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.hidden = false;
+    el.className = 'uw-msg ' + (ok ? 'is-success' : 'is-error');
+    el.textContent = text || '';
+  }
+
+  function hideMsg(id) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.hidden = true;
+    el.textContent = '';
+  }
+
+  function goStep(stepNum) {
+    if (stepNum !== 3) meetingWidget?.stopPoll();
+    Object.entries(steps).forEach(([n, el]) => {
+      if (el) el.hidden = Number(n) !== Number(stepNum);
+    });
+    if (topbar) topbar.hidden = Number(stepNum) >= 4;
+    if (progressLabel && stepNum >= 1 && stepNum <= 3) {
+      progressLabel.textContent = `步骤 ${stepNum}/3`;
+    }
+    if (progressFill && stepNum >= 1 && stepNum <= 3) {
+      progressFill.style.width = `${(stepNum / 3) * 100}%`;
+    }
+    if (stepNum === 4) {
+      void postJson('/api/onboarding/user/complete', { next: nextPath });
+    }
+  }
+
+  async function completeAndEnter() {
+    meetingWidget?.stopPoll();
+    const res = await postJson('/api/onboarding/user/complete', { next: nextPath });
+    location.href = res.data?.redirect_url || nextPath || '/';
+  }
+
+  document.getElementById('uw-skip-all-btn')?.addEventListener('click', completeAndEnter);
+  document.getElementById('uw-enter-dashboard-btn')?.addEventListener('click', completeAndEnter);
+  document.getElementById('uw-pending-next-btn')?.addEventListener('click', completeAndEnter);
+
+  // Step 1: 团队选择
+  const joinBox = document.getElementById('uw-join-box');
+  const chooseJoinBtn = document.getElementById('uw-btn-choose-join');
+  const chooseSoloBtn = document.getElementById('uw-btn-choose-solo');
+
+  chooseJoinBtn?.addEventListener('click', () => {
+    chooseJoinBtn.classList.add('is-selected');
+    chooseSoloBtn?.classList.remove('is-selected');
+    if (joinBox) joinBox.hidden = false;
+    document.getElementById('uw-invite-code')?.focus();
+  });
+
+  chooseSoloBtn?.addEventListener('click', () => {
+    chooseSoloBtn.classList.add('is-selected');
+    chooseJoinBtn?.classList.remove('is-selected');
+    if (joinBox) joinBox.hidden = true;
+    goStep(2);
+  });
+
+  document.getElementById('uw-join-back-btn')?.addEventListener('click', () => {
+    if (joinBox) joinBox.hidden = true;
+    chooseJoinBtn?.classList.remove('is-selected');
+    hideMsg('uw-join-msg');
+  });
+
+  document.getElementById('uw-switch-solo-btn')?.addEventListener('click', () => {
+    if (joinBox) joinBox.hidden = true;
+    hideMsg('uw-join-msg');
+    goStep(2);
+  });
+
+  document.getElementById('uw-join-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const code = (document.getElementById('uw-invite-code')?.value || '').trim();
+    if (!code) {
+      showMsg('uw-join-msg', false, '请输入团队邀请码。');
+      return;
+    }
+    const submitBtn = document.getElementById('uw-join-submit');
+    if (submitBtn) submitBtn.disabled = true;
+    const res = await postJson('/api/personal/join-team', {
+      invite_code: code,
+      applicant_note: document.getElementById('uw-join-note')?.value || '',
+    });
+    if (submitBtn) submitBtn.disabled = false;
+    if (!res.ok) {
+      showMsg('uw-join-msg', false, res.data.error || res.data.message || '邀请码无效，请核对后重试。');
+      return;
+    }
+    showMsg('uw-join-msg', true, res.data.message || '已成功加入团队。');
+    goStep(4);
+  });
+
+  document.getElementById('uw-cancel-req-btn')?.addEventListener('click', async e => {
+    const id = e.currentTarget.dataset.reqId;
+    const res = await postJson(`/api/personal/join-team/${id}/cancel`, {});
+    if (res.ok) location.reload();
+  });
+
+  // Step 2: 个人邮箱设置
+  const mailChoiceRow = document.getElementById('uw-mail-choice-row');
+  const mailFormWrap = document.getElementById('uw-mail-form-wrap');
+  const mailAddrInput = document.getElementById('uw-mail-addr');
+  const mailCodeInput = document.getElementById('uw-mail-code');
+  const mailDoneNav = document.getElementById('uw-mail-done-nav');
+
+  function openMailForm() {
+    if (mailChoiceRow) mailChoiceRow.hidden = true;
+    if (mailDoneNav) mailDoneNav.hidden = true;
+    if (mailFormWrap) mailFormWrap.hidden = false;
+    mailAddrInput?.focus();
+  }
+
+  document.getElementById('uw-btn-config-mail')?.addEventListener('click', openMailForm);
+  document.getElementById('uw-mail-reconfig-btn')?.addEventListener('click', openMailForm);
+  document.getElementById('uw-btn-skip-mail')?.addEventListener('click', () => goStep(3));
+  document.getElementById('uw-btn-skip-mail-form')?.addEventListener('click', () => goStep(3));
+  document.getElementById('uw-step2-next')?.addEventListener('click', () => goStep(3));
+  document.getElementById('uw-step2-prev')?.addEventListener('click', () => goStep(1));
+  document.getElementById('uw-step2-prev-bound')?.addEventListener('click', () => goStep(1));
+  document.getElementById('uw-step2-prev-form')?.addEventListener('click', () => {
+    if (mailFormWrap) mailFormWrap.hidden = true;
+    if (mailChoiceRow && !mailDoneNav) mailChoiceRow.hidden = false;
+    if (mailDoneNav) mailDoneNav.hidden = false;
+    hideMsg('uw-mail-msg');
+  });
+
+  window.PersonalBindings?.initPersonalMailWidget('uw', {
+    onSuccess: () => setTimeout(() => goStep(3), 500),
+  });
+
+  // Step 3: 腾讯会议设置
+  meetingWidget = window.PersonalBindings?.initPersonalMeetingWidget('uw');
+  document.getElementById('uw-btn-skip-meeting-panel')?.addEventListener('click', () => goStep(4));
+  document.getElementById('uw-step3-next')?.addEventListener('click', () => goStep(4));
+  document.getElementById('uw-step3-panel-prev')?.addEventListener('click', () => goStep(2));
+
+  const startStep = Number(root.dataset.initialStep || 1);
+  goStep(startStep >= 1 && startStep <= 4 ? startStep : 1);
+})();
+</script>
+{% endblock %}

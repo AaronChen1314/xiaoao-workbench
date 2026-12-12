@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block title %}角色与团队 · 小奥工作台{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css',v=2) }}"><style>.module-panel .organization-preview-table{min-width:0;width:100%;table-layout:fixed}.organization-preview-table th,.organization-preview-table td{white-space:normal;overflow-wrap:anywhere;padding:10px}</style>{% endblock %}
+{% block content %}
+<main class="glass-panel module-panel">
+  <a href="{{ url_for('module_members',q=target.username,role='all') }}">← 成员与团队</a>
+  <h1>角色与团队</h1><p><strong>{{ target.display_name or target.username }}</strong> · {{ target.username }} · {{ '正常' if target.is_active else '已停用' }}</p>
+  {% if error %}<p class="alert alert-danger" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" class="member-filters">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="step" value="preview">
+    <label>角色<select name="role" class="form-control"{% if preview_token %} disabled{% endif %}><option value="user" {% if values.role=='user' %}selected{% endif %}>普通成员</option><option value="admin" {% if values.role=='admin' %}selected{% endif %}>管理员</option></select></label>
+    <label>所属团队<select name="parent_admin_id" class="form-control"{% if preview_token %} disabled{% endif %}><option value="">不分配（管理员独立管理团队）</option>{% for admin in admins %}<option value="{{ admin.id }}" {% if values.parent_admin_id|string==admin.id|string %}selected{% endif %}>{{ admin.display_name or admin.username }} · {{ admin.username }}</option>{% endfor %}</select></label>
+    {% if preview_token %}<a class="btn btn-sm btn-outline" href="{{ url_for('member_organization',user_id=target.id,role=plan.role,parent_admin_id=plan.parent_admin_id or '') }}">返回调整</a>{% else %}<button type="submit" class="btn btn-sm">预览影响</button>{% endif %}
+  </form>
+  <p class="hint">普通成员只使用已授权功能。管理员可以管理自己的团队、邮箱和联系人，并具备会议预约能力；不会因此获得腾讯会议账号重新授权权限。管理员必须已设置密码，选择此角色后独立管理团队。</p>
+  {% if plan %}
+  <section class="section-box" aria-labelledby="organization-preview-title"><h2 id="organization-preview-title">{{ '请核对变更影响' if plan.changed else '当前配置无需修改' }}</h2>
+    <div class="table-wrap"><table class="admin-table organization-preview-table"><thead><tr><th>设置</th><th>当前</th><th>保存后</th></tr></thead><tbody>
+      <tr><th>角色</th><td>{{ '管理员' if target.role=='admin' else '普通成员' }}</td><td>{{ '管理员' if plan.role=='admin' else '普通成员' }}</td></tr>
+      <tr><th>团队</th><td>{{ target.effective_team_label if target.is_admin or target.effective_team else (target.parent_admin.display_name or target.parent_admin.username if target.parent_admin else '不分配') }}</td><td>{{ plan.parent.display_name or plan.parent.username if plan.parent else '不分配' }}</td></tr>
+      <tr><th>会议预约</th><td>{{ '允许' if plan.snapshot.booking else '未授权' }}</td><td>{{ '允许' if plan.booking_after else '未授权' }}</td></tr>
+      <tr><th>账号重新授权</th><td colspan="2">{{ '原授权保留' if plan.snapshot.auth else '继续未授权' }}</td></tr>
+    </tbody></table></div>
+    <ul><li>原有 {{ plan.snapshot.grants }} 个邮箱的明确授权保留，不会自动授予新团队邮箱。需要调整时可在“邮箱权限”中批量修改。</li><li>会议、备忘、提醒、用量与QQ绑定保留，个人历史记录仍属于本人；历史统计保留事件发生时的团队归属。</li><li>保存后按新团队检查管理权限和联系人。原团队通讯录不会自动搬走；新团队可在QQ助手管理中同步成员联系人。</li><li>旧的未确认QQ会议草稿会失效，需要重新发起；已预约会议及已排期通知继续按原记录执行。</li></ul>
+    {% if plan.blockers %}<div role="alert"><h3>请先完成交接</h3><ul>{% for reason in plan.blockers %}<li>{{ reason }}</li>{% endfor %}</ul>{% if target.is_admin %}<nav class="module-links"><a href="{{ url_for('module_members',role='user',team=target.id) }}">所属成员</a><a href="{{ url_for('admin_panel',panel='mail/settings',admin_id=target.id) if config.MODULE_MANAGEMENT_ENABLED else url_for('admin',tab='emails',admin_id=target.id) }}">邮箱归属</a><a href="{{ url_for('qq_assistant_admin_page') }}">QQ通讯录</a></nav>{% endif %}</div>{% endif %}
+    {% if preview_token %}<p class="hint">当前仅预览，尚未保存。预览5分钟有效；期间配置改变需重新预览。</p><form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="step" value="apply"><input type="hidden" name="preview_token" value="{{ preview_token }}"><button class="btn btn-sm" type="submit">确认保存此变更</button></form>{% endif %}
+  </section>{% endif %}
+</main>
+{% endblock %}

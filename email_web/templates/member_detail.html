@@ -1,0 +1,143 @@
+{% extends 'base.html' %}
+{% block title %}成员详情 · 小奥工作台{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css', v=3) }}">{% endblock %}
+{% block content %}
+<main class="glass-panel module-panel">
+  <a href="{{ url_for('module_members', _anchor='member-' ~ target.id, **list_filters) }}">← 成员与团队</a>
+  <h1>{{ target.display_name or target.username }}</h1>
+  <p>{{ target.username }} · {{ '管理员' if target.is_admin else '普通成员' }} · {{ '正常' if target.is_active else '已停用' }}</p>
+  <p>所属团队：{{ target.effective_team_label }}</p>
+
+  {% if onboarding %}
+  <section class="section-box" aria-labelledby="member-intro-title">
+    <h2 id="member-intro-title">成员入门说明</h2>
+    <textarea id="member-intro" aria-labelledby="member-intro-title" class="form-control" rows="7" readonly>你已加入小奥工作台。
+登录账号：{{ target.username }}
+{% if onboarding.login_url %}工作台入口：{{ onboarding.login_url }}{% else %}请从管理员提供的工作台入口访问。{% endif %}
+{% if onboarding.needs_activation %}请使用管理员单独发给你的激活链接，由本人设置密码后登录。{% elif onboarding.passwordless %}可先用账号登录，再到个人设置中设置密码。{% elif not target.is_active %}请联系管理员启用账号后再登录。{% else %}请用自己的密码登录。{% endif %}
+{% if onboarding.mail %}登录后可从「邮件获取」获取已授权邮箱的验证码。{% endif %}
+{% if onboarding.meeting %}预约可从「腾讯会议预约」开始。{% endif %}</textarea>
+    <div class="module-actions">
+      <button id="copy-member-intro" class="btn btn-sm" type="button">复制入门说明</button>
+      <a class="btn btn-sm btn-outline" href="{{ url_for('module_member_new') }}">继续新增成员</a>
+    </div>
+    <p id="member-intro-result" class="hint" role="status"></p>
+    {% if onboarding.needs_activation %}
+    <form action="{{ url_for('account_activations') }}" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="user_ids" value="{{ target.id }}">
+      <button class="btn btn-sm btn-outline" type="submit">下载激活链接</button>
+    </form>
+    {% endif %}
+  </section>
+  {% endif %}
+
+  {% if can_edit %}
+  <form method="post" class="member-filters">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>显示名称<input name="display_name" class="form-control" maxlength="120" value="{{ target.display_name or '' }}"></label>
+    <label>说明<input name="note" class="form-control" maxlength="255" value="{{ target.note or '' }}"></label>
+    <button class="btn btn-sm" type="submit">保存资料</button>
+  </form>
+  {% endif %}
+  {% if current_user.is_system_admin %}
+  <section class="section-box" aria-labelledby="admin-note-title">
+    <h2 id="admin-note-title">系统管理员内部备注（仅系统管理员可见）</h2>
+    <p class="hint">仅系统管理员可查看与编辑，不影响原始账号名（{{ target.username }}），团队管理员与普通用户均不可见。</p>
+    <form method="post" class="member-filters">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="section" value="admin_note">
+      <label style="flex:1 1 320px;">内部备注<input name="admin_note" class="form-control" maxlength="500" value="{{ target.admin_note or '' }}" placeholder="仅系统管理员可见的识别备注（最多500字）"></label>
+      <button class="btn btn-sm" type="submit">保存内部备注</button>
+    </form>
+  </section>
+  {% endif %}
+
+  <nav class="module-actions" aria-label="成员相关操作">
+    {% if can_edit %}<a class="btn btn-sm btn-outline" href="{{ url_for('member_permission_templates', user_id=target.id) }}">应用权限模板</a>{% endif %}
+    {% if target.role == 'user' %}<a class="btn btn-sm btn-outline" href="{{ url_for('user_history', user_id=target.id) }}">使用记录</a>{% endif %}
+    {% if current_user.is_system_admin and config.get('MEMBER_ORGANIZATION_ENABLED', True) %}<a class="btn btn-sm btn-outline" href="{{ url_for('member_organization', user_id=target.id) }}">角色与团队</a>{% endif %}
+    <a class="btn btn-sm btn-outline" href="{{ url_for('module_management', module='mail', q=target.username) }}">邮箱权限</a>
+    <a class="btn btn-sm btn-outline" href="{{ url_for('module_management', module='meetings', q=target.username) }}">会议权限</a>
+  </nav>
+  {% if can_edit and not target.is_admin %}
+  <details class="section-box" open>
+    <summary>权限快捷配置（一站式调整）</summary>
+    <form method="post" id="member-permissions-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="section" value="permissions">
+      {% if accessible_emails %}
+      <p class="hint">勾选该成员可使用的邮箱（共 {{ accessible_emails|length }} 个可选）：</p>
+      <div class="module-actions">
+        {% for email in accessible_emails %}
+        <label class="recipient-option"><input type="checkbox" name="email_ids" value="{{ email.id }}"{% if email.id in target_email_ids %} checked{% endif %}> {{ email.display_name }}（{{ email.email_address }}）</label>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="hint">当前管理范围内暂无可分配的邮箱。</p>
+      {% endif %}
+      {% if can_edit and target.role == 'user' %}
+      <input type="hidden" name="meeting_enabled_present" value="1">
+      <p><label><input type="checkbox" name="meeting_enabled" value="1"{% if target_meeting_enabled %} checked{% endif %}> 允许预约腾讯会议</label></p>
+      {% endif %}
+      <button class="btn btn-sm" type="submit">保存权限</button>
+    </form>
+  </details>
+  {% endif %}
+  {% if can_edit and not target.is_admin %}
+  {% set current_preset = 'single_email' if target.chatgpt_single_email else 'normal' %}
+  <details class="section-box" open>
+    <summary>验证码提取保护</summary>
+    <p class="hint">当前保护模式：<strong>{{ '仅限 1 个常用邮箱' if current_preset == 'single_email' else '正常使用' }}</strong></p>
+    <form method="post" action="{{ url_for('admin_extraction_access') }}" class="member-filters">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="user_id" value="{{ target.id }}">
+      <input type="hidden" name="mode" value="apply_preset">
+      <label for="extraction-preset">保护级别
+        <select id="extraction-preset" name="preset" class="form-control">
+          <option value="normal"{% if current_preset == 'normal' %} selected{% endif %}>正常使用</option>
+          <option value="single_email"{% if current_preset == 'single_email' %} selected{% endif %}>仅限 1 个常用邮箱</option>
+        </select>
+      </label>
+      <button class="btn btn-sm" type="submit">保存设置</button>
+    </form>
+  </details>
+  {% endif %}
+  <details class="section-box" open>
+    <summary>账号恢复与密码重置</summary>
+    {% if can_edit and target.is_active and not target.is_system_admin %}
+    <p>用户忘记密码时，可在核实本人身份后签发一次性链接，由用户自行设置新密码。</p>
+    <form action="{{ url_for('issue_password_reset', user_id=target.id) }}" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="btn btn-sm btn-outline">生成密码重置链接</button>
+    </form>
+    {% endif %}
+    {% if not onboarding and can_edit and target.is_active and target.needs_password_setup %}
+    <form action="{{ url_for('account_activations') }}" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="user_ids" value="{{ target.id }}">
+      <button class="btn btn-sm btn-outline" type="submit">下载激活链接</button>
+    </form>
+    {% endif %}
+    <p><a href="{{ url_for('admin_panel', panel='members/accounts', member_id=target.id) }}">登录记录与账号操作</a></p>
+  </details>
+</main>
+{% endblock %}
+{% block scripts %}
+{% if onboarding %}
+<script>
+document.getElementById('copy-member-intro').addEventListener('click', async () => {
+  const field = document.getElementById('member-intro');
+  const result = document.getElementById('member-intro-result');
+  try {
+    await navigator.clipboard.writeText(field.value.trim());
+    result.textContent = '入门说明已复制。';
+  } catch (_error) {
+    field.focus();
+    field.select();
+    result.textContent = '已选中说明，可手动复制。';
+  }
+});
+</script>
+{% endif %}
+{% endblock %}

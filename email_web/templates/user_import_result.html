@@ -1,0 +1,2 @@
+{% extends 'base.html' %}
+{% block content %}<div class="glass-panel"><h2>用户导入结果</h2>{% if error %}<p>{{ error }}</p>{% else %}<p>成功 {{ result.created }}；跳过 {{ result.skipped }}；失败 {{ result.failed }}。</p><table class="admin-table"><tr><th>行号</th><th>账号</th><th>原因</th></tr>{% for item in result.errors %}<tr><td>{{ item.row }}</td><td>{{ item.username }}</td><td>{{ item.reason }}</td></tr>{% endfor %}</table>{% endif %}<a class="btn" href="{{ url_for('admin') }}">返回用户管理</a></div>{% endblock %}

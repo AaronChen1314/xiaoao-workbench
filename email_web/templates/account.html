@@ -1,0 +1,382 @@
+{% extends 'base.html' %}
+{% block title %}个人中心 · 小奥工作台{% endblock %}
+{% block content %}
+<div class="glass-panel account-panel">
+{% if is_independent_user %}
+  <style>
+    .indep-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+    .indep-head h2 { margin:0; }
+    .indep-status-strip { display:flex; flex-wrap:wrap; gap:8px; }
+    .indep-pill { display:inline-flex; align-items:center; gap:5px; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; border:1px solid var(--site-border, #d8e0ef); background:var(--site-panel-alt, #f6f8fc); color:var(--site-text, #1f2937); }
+    .indep-pill.is-ok { background:#ecfdf3; border-color:#abefc6; color:#067647; }
+    .indep-pill.is-warn { background:#fffaeb; border-color:#fedf89; color:#b54708; }
+    .indep-stepper { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; margin-bottom:14px; }
+    .indep-step-btn { display:flex; flex-direction:column; align-items:flex-start; gap:4px; padding:10px 12px; border-radius:10px; border:1px solid var(--site-border, #d8e0ef); background:var(--site-panel-alt, #f8fafc); color:inherit; text-align:left; cursor:pointer; }
+    .indep-step-btn.is-active { border-color:#086ad4; background:rgba(8,106,212,.08); box-shadow:0 0 0 1px rgba(8,106,212,.2); }
+    .indep-step-top { display:flex; width:100%; justify-content:space-between; align-items:center; font-size:12px; font-weight:700; }
+    .indep-step-state { font-size:11px; padding:2px 7px; border-radius:999px; background:#e5e7eb; color:#374151; }
+    .indep-step-state.is-ok { background:#d1fae5; color:#065f46; }
+    .indep-step-state.is-pending { background:#fef3c7; color:#92400e; }
+    .indep-step-card { padding:16px; border-radius:12px; border:1px solid var(--site-border, #dce4f2); background:var(--site-panel, #fff); margin-bottom:14px; }
+    .indep-step-card[hidden] { display:none !important; }
+    .indep-step-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-bottom:12px; }
+    .indep-step-head h3 { margin:0; font-size:16px; }
+    .indep-inline-row { display:flex; gap:8px; align-items:center; }
+    .indep-inline-row .form-control { flex:1; }
+    .indep-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px; }
+    .indep-fold { margin-top:12px; border:1px solid var(--site-border, #dce4f2); border-radius:10px; padding:10px 14px; background:var(--site-panel-alt, #f8fafc); }
+    .indep-fold summary { cursor:pointer; font-weight:600; font-size:13.5px; }
+    .pb-field-hint { margin:5px 0 0; font-size:12px; color:var(--site-muted, #667085); }
+    .pb-label-row { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px; }
+    .pb-label-row label { margin:0; }
+    .pb-help-link { background:none; border:none; padding:0; color:var(--site-accent, #086ad4); font-size:12px; font-weight:500; cursor:pointer; text-decoration:underline; text-underline-offset:2px; }
+    .pb-help-box { margin-top:8px; padding:10px 12px; border-radius:8px; background:#f8fafc; border:1px solid var(--site-border, #dce4f2); font-size:12.5px; line-height:1.55; }
+    .pb-help-box[hidden] { display:none !important; }
+    .pb-help-box strong { display:block; margin-bottom:6px; font-size:13px; }
+    .pb-help-box ol { margin:0; padding-left:18px; }
+    .pb-help-box li + li { margin-top:3px; }
+    .pb-advanced { margin:8px 0 10px; }
+    .pb-advanced summary { cursor:pointer; font-size:12.5px; color:var(--site-muted, #667085); }
+    .pb-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px; }
+    .pb-msg { margin:8px 0 0; font-size:13px; line-height:1.5; }
+    .pb-msg[hidden] { display:none !important; }
+    .pb-msg.is-error { color:#b42318; }
+    .pb-msg.is-success { color:#067647; }
+    .pb-meeting-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+    .pb-status-badge { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; background:#f3f4f6; color:#374151; }
+    .pb-status-badge.is-ok { background:#ecfdf3; color:#067647; }
+    .pb-status-badge.is-err { background:#fef3f2; color:#b42318; }
+    .pb-status-badge.is-pending { background:#eff6ff; color:#1d4ed8; }
+    .pb-qr-box { display:flex; flex-direction:column; align-items:center; gap:10px; padding:12px; margin:10px 0; border-radius:10px; background:#f8fafc; border:1px solid var(--site-border, #e2e8f0); }
+    .pb-qr-box[hidden] { display:none !important; }
+    .pb-qr-img { width:168px; height:168px; border-radius:8px; background:#fff; padding:6px; border:1px solid #e5e7eb; }
+    @media (max-width:700px) { .indep-stepper { grid-template-columns:1fr; } .indep-inline-row { flex-direction:column; align-items:stretch; } }
+  </style>
+
+  <div class="indep-head">
+    <div>
+      <h2>个人中心 · {{ account_user.display_name or account_user.username }}</h2>
+      <p class="hint" style="margin:4px 0 0;">当前为独立个人账号，数据完全私有隔离；以下邮箱、腾讯会议与团队设置均按需配置。</p>
+    </div>
+    <div class="indep-status-strip" aria-label="功能配置状态">
+      <span class="indep-pill {{ 'is-ok' if personal_email and personal_email.has_auth_code else '' }}">个人邮箱：{{ '已配置' if personal_email and personal_email.has_auth_code else '未配置' }}</span>
+      <span class="indep-pill {{ 'is-ok' if personal_meeting and personal_meeting.provider_mode == 'tmeet_oauth' and personal_meeting.auth_status == 'authenticated' else '' }}">腾讯会议：{{ '已配置' if personal_meeting and personal_meeting.provider_mode == 'tmeet_oauth' and personal_meeting.auth_status == 'authenticated' else '未配置' }}</span>
+      <span class="indep-pill {{ 'is-warn' if latest_join_request and latest_join_request.status == 'pending' else '' }}">团队状态：{{ '入队审核中' if latest_join_request and latest_join_request.status == 'pending' else '独立使用中' }}</span>
+    </div>
+  </div>
+
+  <section id="independent-user-center" aria-label="个人服务与团队设置">
+    <div class="indep-stepper" role="tablist" aria-label="配置项目">
+      <button type="button" class="indep-step-btn is-active" data-step-target="step-join" role="tab" aria-selected="true">
+        <span class="indep-step-top"><span>加入已有团队</span><span class="indep-step-state {{ 'is-pending' if latest_join_request and latest_join_request.status == 'pending' else '' }}">{{ '审核中' if latest_join_request and latest_join_request.status == 'pending' else '选填' }}</span></span>
+        <span class="hint" style="margin:0;font-size:12px;">输入团队邀请码加入团队</span>
+      </button>
+      <button type="button" class="indep-step-btn" data-step-target="step-mail" role="tab" aria-selected="false">
+        <span class="indep-step-top"><span>绑定个人邮箱</span><span class="indep-step-state {{ 'is-ok' if personal_email and personal_email.has_auth_code else '' }}">{{ '已配置' if personal_email and personal_email.has_auth_code else '选填' }}</span></span>
+        <span class="hint" style="margin:0;font-size:12px;">开启「邮件获取」验证码提取</span>
+      </button>
+      <button type="button" class="indep-step-btn" data-step-target="step-meeting" role="tab" aria-selected="false">
+        <span class="indep-step-top"><span>绑定腾讯会议</span><span class="indep-step-state {{ 'is-ok' if personal_meeting and personal_meeting.provider_mode == 'tmeet_oauth' and personal_meeting.auth_status == 'authenticated' else '' }}">{{ '已配置' if personal_meeting and personal_meeting.provider_mode == 'tmeet_oauth' and personal_meeting.auth_status == 'authenticated' else '选填' }}</span></span>
+        <span class="hint" style="margin:0;font-size:12px;">开启「腾讯会议预约」与日历</span>
+      </button>
+    </div>
+
+    <section class="indep-step-card" id="step-join">
+      <div class="indep-step-head">
+        <h3>加入已有团队（选填）</h3>
+      </div>
+      {% if latest_join_request and latest_join_request.status == 'pending' %}
+      <div class="alert alert-warning" role="status" style="margin-bottom:10px;">
+        <strong>已提交入队申请，等待团队管理员审核</strong>
+        <p style="margin:6px 0 8px;">目标团队：<strong>{{ latest_join_request.team.name if latest_join_request.team else '-' }}</strong>{% if latest_join_summary %} · 申请权限：{{ latest_join_summary.summary_text }}{% endif %}。审核通过前保持当前隔离状态。</p>
+        <button type="button" class="btn btn-xs btn-outline" id="cancel-join-req-btn" data-req-id="{{ latest_join_request.id }}">撤销本次申请</button>
+      </div>
+      {% else %}
+        {% if latest_join_request and latest_join_request.status == 'rejected' %}
+        <div class="alert alert-danger" role="alert" style="margin-bottom:10px;">
+          上次申请未通过：{{ latest_join_request.reject_reason or '请联系团队管理员确认后重新提交' }}
+        </div>
+        {% endif %}
+      <form id="join-team-form">
+        <div class="form-group">
+          <label for="join-invite-code">团队邀请码（必填）</label>
+          <div class="indep-inline-row">
+            <input id="join-invite-code" class="form-control" required value="{{ prefill_invite_code }}" placeholder="输入团队管理员提供的 TEAM-XXXXXXXX">
+            <button type="button" class="btn btn-sm btn-outline" id="verify-invite-btn">一键校验</button>
+          </div>
+          <p id="verify-invite-msg" class="hint" role="status" hidden style="margin-top:6px;"></p>
+        </div>
+        <div class="form-group">
+          <label for="join-note">姓名 / 备注（选填，便于管理员审核识别）</label>
+          <input id="join-note" class="form-control" maxlength="200" placeholder="例如：张三 · 硕士二年级">
+        </div>
+        <button type="submit" class="btn btn-sm">加入团队 / 提交申请</button>
+        <p id="join-team-msg" class="hint" role="status" hidden style="margin-top:8px;"></p>
+      </form>
+      {% endif %}
+    </section>
+
+    <section class="indep-step-card" id="step-mail" hidden>
+      <div class="indep-step-head">
+        <h3>绑定个人邮箱（选填）</h3>
+        {% if personal_email and personal_email.has_auth_code %}
+        <a class="btn btn-xs" href="{{ url_for('dashboard') }}">前往邮件获取 →</a>
+        {% endif %}
+      </div>
+      {% with widget_prefix='pm', show_encrypted_label=true, show_masked_code=true, show_advanced=true, submit_label='保存并一键测试连接', compact_buttons=true, show_next_meeting=true, show_skip=false, show_prev=false %}
+        {% include '_personal_mail_widget.html' %}
+      {% endwith %}
+    </section>
+
+    <section class="indep-step-card" id="step-meeting" hidden>
+      <div class="indep-step-head">
+        <h3>绑定个人腾讯会议（选填）</h3>
+      </div>
+      {% with widget_prefix='pm', compact_buttons=true, show_meeting_entry=true, show_openapi_advanced=true, show_step_controls=false %}
+        {% include '_personal_meeting_widget.html' %}
+      {% endwith %}
+    </section>
+  </section>
+
+  <details class="indep-fold" open>
+    <summary>账号资料与密码设置</summary>
+    <div class="account-grid" style="margin-top:12px;">
+      <section class="section-box account-section">
+        <h3>账号资料</h3>
+        <form method="POST" action="{{ url_for('account') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="profile">
+          <div class="form-group"><label>账号</label><input class="form-control" value="{{ account_user.username }}" disabled></div>
+          <div class="form-group"><label>名称备注</label><input name="display_name" class="form-control" value="{{ account_user.display_name or '' }}" placeholder="例如：雷雨"></div>
+          <div class="form-group"><label>说明</label><input name="note" class="form-control" value="{{ account_user.note or '' }}" placeholder="可填写用途或联系方式"></div>
+          <button class="btn btn-sm" type="submit">保存资料</button>
+        </form>
+      </section>
+      <section class="section-box account-section">
+        <h3>{% if requires_old_password %}修改密码{% else %}设置密码{% endif %}</h3>
+        <form method="POST" action="{{ url_for('account') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="action" value="password">
+          {% if requires_old_password %}
+          <div class="form-group"><label>原密码</label><div class="password-field"><input type="password" name="old_password" class="form-control" required autocomplete="current-password"><button type="button" class="password-toggle" aria-label="显示密码">◎</button></div></div>
+          {% endif %}
+          <div class="form-group"><label>新密码</label><div class="password-field"><input type="password" name="new_password" class="form-control" required autocomplete="new-password"><button type="button" class="password-toggle" aria-label="显示密码">◎</button></div></div>
+          <div class="form-group"><label>确认新密码</label><div class="password-field"><input type="password" name="confirm_password" class="form-control" required autocomplete="new-password"><button type="button" class="password-toggle" aria-label="显示密码">◎</button></div></div>
+          <button class="btn btn-sm" type="submit">保存密码</button>
+        </form>
+      </section>
+    </div>
+  </details>
+
+  <section class="section-box" id="account-upgrade-team" style="margin-top:14px;">
+    <h3>创建新团队 / 申请成为团队管理员</h3>
+    {% if latest_application and latest_application.status == 'pending' %}
+    <p class="hint">你提交的团队「{{ latest_application.requested_team_name }}」升级申请正在审核中，加急可联系。</p>
+    {% else %}
+    <p class="hint">所填学院与所属导师信息<strong>严格保密、绝不公开</strong>，仅作平台内部统计使用。</p>
+    <form id="upgrade-team-form">
+      <div class="form-group"><label for="up-team">团队名称</label><input id="up-team" class="form-control" required maxlength="120" placeholder="团队名称"></div>
+      <div class="form-group"><label for="up-college">所属学院（保密）</label><input id="up-college" class="form-control" required maxlength="120" placeholder="所属学院"></div>
+      <div class="form-group"><label for="up-advisor">所属导师（保密）</label><input id="up-advisor" class="form-control" required maxlength="120" placeholder="所属导师"></div>
+      <button type="submit" class="btn btn-sm btn-outline">提交升级申请</button>
+      <p id="upgrade-team-msg" class="hint" role="status" hidden></p>
+    </form>
+    {% endif %}
+  </section>
+
+  <section class="section-box" id="account-devices" style="margin-top:14px;">
+    <h3>登录设备管理</h3>
+    <p class="hint" style="margin-bottom:0;">最近登录 IP：{{ account_user.last_ip or '-' }} · 设备：{{ account_user.last_device or '-' }} <a href="{{ url_for('user_history', user_id=account_user.id) }}" style="margin-left:8px;">查看完整历史 →</a></p>
+  </section>
+
+  <section class="section-box" id="account-recent-logs" style="margin-top:14px;">
+    <h3>最近 10 条操作记录</h3>
+    <div class="table-wrap">
+      <table class="admin-table compact-table">
+        <thead><tr><th>时间</th><th>功能模块</th><th>操作类型</th><th>操作对象</th><th>状态</th><th>说明</th></tr></thead>
+        <tbody>
+        {% for log in logs %}
+        <tr>
+          <td class="cell-muted" data-label="时间">{{ log.requested_at|bj_time('%m-%d %H:%M:%S') }}</td>
+          <td data-label="功能模块">{{ audit_module_label(log.module, log.action) }}</td>
+          <td data-label="操作类型">{{ audit_action_label(log.action) }}</td>
+          <td class="cell-secondary" data-label="操作对象">{{ log.target_object or (log.email_config.display_name if log.email_config else '-') }}</td>
+          <td data-label="状态">{{ {'success':'成功','info':'信息','not_found':'未找到','warning':'警告','failed':'失败'}.get(log.status, log.status) }}</td>
+          <td class="cell-muted" data-label="说明">{{ log.message or '-' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6">暂无操作记录</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% else %}
+  <h2>个人中心</h2>
+
+  <div class="account-grid">
+    <section class="section-box account-section">
+      <h3>账号资料</h3>
+      <form method="POST" action="{{ url_for('account') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="profile">
+        <div class="form-group"><label>账号</label><input class="form-control" value="{{ account_user.username }}" disabled></div>
+        <div class="form-group"><label>名称备注</label><input name="display_name" class="form-control" value="{{ account_user.display_name or '' }}" placeholder="例如：雷雨"></div>
+        <div class="form-group"><label>说明</label><input name="note" class="form-control" value="{{ account_user.note or '' }}" placeholder="可填写用途或联系方式"></div>
+        <button class="btn btn-sm" type="submit">保存资料</button>
+      </form>
+    </section>
+
+    <section class="section-box account-section">
+      <h3>{% if requires_old_password %}修改密码{% else %}设置密码{% endif %}</h3>
+      <form method="POST" action="{{ url_for('account') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="password">
+        {% if requires_old_password %}
+        <div class="form-group">
+          <label>原密码</label>
+          <div class="password-field"><input type="password" name="old_password" class="form-control" required autocomplete="current-password"><button type="button" class="password-toggle" aria-label="显示密码">◎</button></div>
+        </div>
+        {% else %}
+        <p class="hint">你的账号尚未设置密码，本次只需要设置新密码。</p>
+        {% endif %}
+        <div class="form-group">
+          <label>新密码</label>
+          <div class="password-field"><input type="password" name="new_password" class="form-control" required autocomplete="new-password"><button type="button" class="password-toggle" aria-label="显示密码">◎</button></div>
+        </div>
+        <div class="form-group">
+          <label>确认新密码</label>
+          <div class="password-field"><input type="password" name="confirm_password" class="form-control" required autocomplete="new-password"><button type="button" class="password-toggle" aria-label="显示密码">◎</button></div>
+        </div>
+        <button class="btn btn-sm" type="submit">保存密码</button>
+      </form>
+    </section>
+  </div>
+
+  <section class="section-box">
+    <h3>账号使用情况与登录设备</h3>
+    <div class="stats-grid">
+      <div class="stat-card"><div class="stat-name">身份</div><div class="stat-text">{% if account_user.is_system_admin %}系统管理员{% elif is_backup_admin %}备用管理员{% elif account_user.is_admin %}团队管理员{% else %}普通用户{% endif %}</div></div>
+      <div class="stat-card"><div class="stat-name">所属团队</div><div class="stat-text">{{ team_label or '-' }}</div></div>
+      <div class="stat-card"><div class="stat-name">可用邮箱</div><div class="stat-num">{{ email_count }}</div><div class="stat-label">个</div></div>
+      <div class="stat-card"><div class="stat-name">最近登录 IP</div><div class="stat-text">{{ account_user.last_ip or '-' }}</div></div>
+      <div class="stat-card"><div class="stat-name">最近登录设备</div><div class="stat-text device-text">{{ account_user.last_device or '-' }}</div></div>
+    </div>
+  </section>
+
+  <section class="section-box">
+    <div class="section-heading-row"><h3>最近 10 条操作记录</h3><a class="btn btn-sm btn-blue" href="{{ url_for('user_history', user_id=account_user.id) }}">查看完整历史与统计</a></div>
+    <div class="table-wrap">
+      <table class="admin-table compact-table">
+        <thead><tr><th>时间</th><th>功能模块</th><th>操作类型</th><th>操作对象</th><th>状态</th><th>说明</th></tr></thead>
+        <tbody>
+        {% for log in logs %}
+        <tr>
+          <td class="cell-muted" data-label="时间">{{ log.requested_at|bj_time('%m-%d %H:%M:%S') }}</td>
+          <td data-label="功能模块">{{ audit_module_label(log.module, log.action) }}</td>
+          <td data-label="操作类型">{{ audit_action_label(log.action) }}</td>
+          <td class="cell-secondary" data-label="操作对象">{{ log.target_object or (log.email_config.display_name if log.email_config else '-') }}</td>
+          <td data-label="状态">
+            {% if log.action == 'login_anomaly' %}<span class="badge badge-danger">异常</span>
+            {% elif log.status == 'success' %}<span class="badge badge-admin">成功</span>
+            {% elif log.status == 'not_found' %}<span class="badge badge-warn">未找到</span>
+            {% elif log.status == 'warning' %}<span class="badge badge-warn">异常提示</span>
+            {% elif log.status in ['info', 'inferred'] %}<span class="badge">信息</span>
+            {% else %}<span class="badge badge-danger">失败（{{ log.status }}）</span>{% endif %}
+          </td>
+          <td class="cell-muted" data-label="说明">{{ log.message or '-' }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6">暂无操作记录</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+{% if is_independent_user %}
+<script src="{{ url_for('static', filename='personal-bindings.js', v=3) }}"></script>
+<script>
+(() => {
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  async function postJson(url, body) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+      body: JSON.stringify(body || {})
+    });
+    const data = await res.json().catch(() => ({}));
+    return { ok: res.ok && data.ok !== false, data };
+  }
+  function showMsg(id, ok, text) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.hidden = false;
+    el.textContent = (ok ? '✅ ' : '⚠️ ') + (text || '');
+  }
+  function activateStep(stepId) {
+    document.querySelectorAll('.indep-step-btn').forEach(btn => {
+      const match = btn.dataset.stepTarget === stepId;
+      btn.classList.toggle('is-active', match);
+      btn.setAttribute('aria-selected', match ? 'true' : 'false');
+    });
+    document.querySelectorAll('.indep-step-card').forEach(card => {
+      card.hidden = card.id !== stepId;
+    });
+  }
+  document.querySelectorAll('.indep-step-btn').forEach(btn => {
+    btn.addEventListener('click', () => activateStep(btn.dataset.stepTarget));
+  });
+  document.querySelectorAll('[data-next-step]').forEach(btn => {
+    btn.addEventListener('click', () => activateStep(btn.dataset.nextStep));
+  });
+  const hash = location.hash.slice(1);
+  if (['step-mail', 'step-meeting', 'step-join'].includes(hash)) {
+    activateStep(hash);
+  } else if (new URLSearchParams(location.search).get('step') === 'mail') {
+    activateStep('step-mail');
+  } else if (new URLSearchParams(location.search).get('step') === 'meeting') {
+    activateStep('step-meeting');
+  }
+
+  window.PersonalBindings?.initPersonalMailWidget('pm');
+  window.PersonalBindings?.initPersonalMeetingWidget('pm');
+
+  document.getElementById('verify-invite-btn')?.addEventListener('click', async () => {
+    const code = document.getElementById('join-invite-code')?.value || '';
+    const res = await postJson('/api/personal/verify-invite-code', { invite_code: code });
+    showMsg('verify-invite-msg', res.ok, res.data.message || res.data.error);
+  });
+
+  document.getElementById('join-team-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const res = await postJson('/api/personal/join-team', {
+      invite_code: document.getElementById('join-invite-code').value,
+      applicant_note: document.getElementById('join-note')?.value || '',
+    });
+    showMsg('join-team-msg', res.ok, res.data.message || res.data.error);
+    if (res.ok) setTimeout(() => location.reload(), 900);
+  });
+
+  document.getElementById('cancel-join-req-btn')?.addEventListener('click', async e => {
+    const id = e.currentTarget.dataset.reqId;
+    const res = await postJson(`/api/personal/join-team/${id}/cancel`, {});
+    if (res.ok) location.reload();
+  });
+
+  document.getElementById('upgrade-team-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    const res = await postJson('/api/personal/upgrade-team-admin', {
+      requested_team_name: document.getElementById('up-team').value,
+      college: document.getElementById('up-college').value,
+      advisor: document.getElementById('up-advisor').value,
+    });
+    showMsg('upgrade-team-msg', res.ok, res.data.message || res.data.error);
+  });
+})();
+</script>
+{% endif %}
+{% endblock %}

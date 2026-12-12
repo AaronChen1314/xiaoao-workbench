@@ -1,0 +1,374 @@
+{% extends 'base.html' %}
+{% block title %}腾讯会议预约{% endblock %}
+{% block content %}
+<style>
+#start-group[hidden],#series-panel[hidden],#meeting-calendar[hidden]{display:none!important}
+.container:has(.meeting-wide){max-width:1440px;width:100%;margin-inline:auto}
+.meeting-wide{max-width:1400px;width:100%;padding:24px;box-sizing:border-box;margin-inline:auto}
+.meeting-top-bar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 16px;margin-bottom:14px;border-radius:12px;border:1px solid var(--site-border,#d4dbe5);background:var(--site-panel-alt,#f8fafc)}
+.meeting-context-chips{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;font-size:14px}
+.meeting-context-item{display:inline-flex;align-items:center;gap:6px}
+.meeting-context-label{font-size:12px;color:var(--site-muted,#5a6578)}
+.meeting-auth-badge{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600}
+.meeting-auth-badge.is-ok{background:rgba(16,185,129,.15);color:#047857}
+.meeting-auth-badge.is-checking{background:rgba(8,106,212,.14);color:#086ad4}
+.meeting-auth-badge.is-pending{background:rgba(217,119,6,.15);color:#b45309}
+.meeting-auth-badge.is-error{background:rgba(217,45,32,.15);color:#b42318}
+.meeting-top-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.meeting-inline-switch{display:inline-flex;align-items:center;gap:6px;margin:0}
+.meeting-inline-switch select{width:auto;min-width:130px;padding:4px 8px;height:32px;font-size:13px}
+.meeting-subnav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 14px}
+.meeting-subnav .btn{width:auto;margin:0}
+.meeting-next-card{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin:0 0 14px;padding:16px 18px}
+.meeting-next-eyebrow{display:inline-block;font-size:12px;font-weight:600;color:var(--site-accent,#086ad4);margin-bottom:4px}
+.meeting-next-card h3{margin:0 0 4px}
+.meeting-next-time{margin:0 0 4px;font-size:14px;color:var(--site-muted,#5a6578)}
+.meeting-next-code{margin:0}
+.meeting-next-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.meeting-next-actions .btn{width:auto;margin:0}
+.meeting-workspace{display:grid;grid-template-columns:minmax(330px,.85fr) minmax(440px,1.15fr);gap:24px;align-items:start}
+.meeting-step-label{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:999px;background:rgba(8,106,212,.12);color:#086ad4;font-size:12px;font-weight:700;margin-right:6px}
+.meeting-topic-pills{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px}
+.quick-title-pill{min-height:30px!important;padding:4px 11px!important;font-size:12px!important;border-radius:999px!important;border:1px solid var(--site-border,#c8d1de)!important;background:var(--site-panel,#fff)!important;color:var(--site-text,#182133)!important;cursor:pointer;width:auto!important;margin:0!important}
+.quick-title-pill.is-active{background:#086ad4!important;border-color:#086ad4!important;color:#fff!important;font-weight:600}
+.meeting-controls .btn{width:auto}
+.meeting-shortcuts{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.meeting-shortcuts .btn{width:auto;margin:0}
+.meeting-progress{margin:14px 0;padding:14px 16px;border:1px solid rgba(120,255,195,.28);border-radius:12px;background:rgba(25,75,55,.22)}
+.meeting-progress-head{display:flex;justify-content:space-between;gap:12px;align-items:center}
+.meeting-progress-head strong{color:#baffdf}
+.meeting-progress-head span{font-size:12px;color:rgba(255,255,255,.55)}
+.meeting-progress-track{height:7px;margin:11px 0 8px;border-radius:99px;overflow:hidden;background:rgba(255,255,255,.1)}
+.meeting-progress-track span{display:block;height:100%;width:20%;border-radius:inherit;background:linear-gradient(90deg,#78ffc3,#00ff88);transition:width .35s ease}
+.meeting-progress p{margin:0 0 10px;line-height:1.5}
+.meeting-progress .btn{margin:0;width:auto}
+.calendar-days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:10px 0}
+.calendar-days button,.calendar-slots button{background:var(--site-panel-alt,#f4f6fa);color:var(--site-text,#182133);border:1px solid var(--site-border,#d4dbe5);border-radius:8px;padding:7px 4px;cursor:pointer;font-variant-numeric:tabular-nums;transition:border-color .15s,background .15s}
+.calendar-days button:hover:not(:disabled),.calendar-slots button:hover:not(:disabled){border-color:#086ad4}
+.calendar-days button:disabled{opacity:.35;cursor:not-allowed}
+.calendar-days .today{border-color:#d97706;background:rgba(245,158,11,.15);color:#9a3412;font-weight:700}
+.calendar-days .selected{border-color:#086ad4;background:rgba(8,106,212,.14);color:#086ad4;font-weight:700}
+.calendar-selection-banner{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin:12px 0 10px;padding:10px 12px;border-radius:10px;background:rgba(8,106,212,.08);border:1px solid rgba(8,106,212,.25);color:var(--site-text,#182133);font-size:13px}
+.calendar-selection-banner strong{color:#086ad4;font-variant-numeric:tabular-nums}
+.calendar-duration-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px}
+.calendar-duration-label{font-size:12px;color:var(--site-muted,#5a6578);margin-right:2px}
+.cal-dur-pill{min-height:30px!important;padding:4px 10px!important;font-size:12px!important;border-radius:999px!important;border:1px solid var(--site-border,#c8d1de)!important;background:var(--site-panel,#fff)!important;color:var(--site-text,#182133)!important;cursor:pointer;width:auto!important;margin:0!important}
+.cal-dur-pill.is-active{background:#086ad4!important;border-color:#086ad4!important;color:#fff!important;font-weight:600}
+.slot-section{margin-top:10px}
+.slot-section-head{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:600;color:var(--site-muted,#5a6578);margin-bottom:6px}
+.slot-section-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;user-select:none;-webkit-user-select:none}
+.slot-early-toggle{background:none!important;border:0!important;padding:2px 4px!important;color:var(--site-accent,#086ad4)!important;font-size:12px!important;cursor:pointer;min-height:auto!important;width:auto!important;margin:0!important}
+.calendar-slots button.selected,.calendar-slots button.drag-preview{border:2px solid #086ad4;background:rgba(8,106,212,.16);color:#086ad4;font-weight:700}
+.calendar-slots button:disabled{color:var(--site-danger,#b42318);background:rgba(190,50,50,.12);cursor:not-allowed}
+.calendar-slots button.buffer:disabled{color:#b45309;border-color:rgba(217,119,6,.45);background:repeating-linear-gradient(-45deg,rgba(245,158,11,.14),rgba(245,158,11,.14) 5px,rgba(245,158,11,.05) 5px,rgba(245,158,11,.05) 10px)}
+.calendar-slots button.past:disabled{color:#8a919c;background:rgba(150,150,150,.08);opacity:.45}
+.calendar-toolbar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.calendar-slots button{font-size:12px}
+.calendar-days span{font-size:12px;text-align:center;color:var(--site-muted,#5a6578)}
+.calendar-legend{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;font-size:12px;color:var(--site-muted,#5a6578);margin-top:10px}
+.calendar-legend span{display:inline-flex;align-items:center;gap:5px}
+.calendar-legend i{display:inline-block;width:12px;height:12px;border-radius:3px}
+.my-meetings-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:28px 0 12px}
+#my-meetings{margin:0;scroll-margin-top:135px}
+#meeting-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.meeting-card{margin:0;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;min-width:0;overflow-wrap:anywhere}
+.meeting-card-body{flex:1 1 240px;min-width:0}
+.meeting-card-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.meeting-status-pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(100,116,139,.14);color:var(--site-muted,#475569)}
+.meeting-status-pill.is-confirmed{background:rgba(16,185,129,.15);color:#047857}
+.meeting-status-pill.is-remote_unknown,.meeting-status-pill.is-cancel_failed,.meeting-status-pill.is-update_failed,.meeting-status-pill.is-reconciling{background:rgba(217,119,6,.16);color:#b45309}
+.meeting-status-pill.is-failed{background:rgba(217,45,32,.15);color:#b42318}
+.meeting-card-links{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.meeting-card-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.meeting-wide [hidden]{display:none!important}
+@media(max-width:980px){.meeting-workspace{grid-template-columns:1fr}#meeting-list{grid-template-columns:1fr}.meeting-wide{padding:16px}.meeting-top-bar{padding:12px}}
+@media(max-width:520px){.slot-section-grid{grid-template-columns:repeat(4,1fr)}.meeting-inline-switch select{min-width:110px}}
+</style>
+<div class="glass-panel dashboard-panel meeting-wide">
+  <header class="meeting-top-bar" aria-label="当前团队与腾讯会议账号状态">
+    <div class="meeting-context-chips">
+      <div class="meeting-context-item">
+        <span class="meeting-context-label">当前团队</span>
+        <strong id="meeting-current-team">{{ meeting_team.name if meeting_team else ('平台默认环境' if current_user.is_system_admin else '个人账号') }}</strong>
+      </div>
+      <div class="meeting-context-item">
+        <span class="meeting-context-label">当前平台账号</span>
+        <strong id="meeting-current-account">{{ meeting_account_display }}</strong>
+      </div>
+      <div class="meeting-context-item">
+        <span class="meeting-context-label">授权状态</span>
+        <span class="meeting-auth-badge is-{{ meeting_auth_badge[0] }}" id="meeting-top-auth-badge">{{ meeting_auth_badge[1] }}</span>
+      </div>
+    </div>
+    <div class="meeting-top-controls">
+      {% if meeting_teams %}
+      <form method="post" action="{{ url_for('switch_meeting_team') }}" class="meeting-inline-switch">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="meeting-team-id" class="meeting-context-label">切换团队</label>
+        <select id="meeting-team-id" name="team_id" class="form-control" required>
+          {% if current_user.is_system_admin %}<option value="platform" {% if not meeting_team %}selected{% endif %}>平台默认环境</option>{% endif %}
+          {% for team in meeting_teams %}<option value="{{ team.id }}" {% if meeting_team and meeting_team.id == team.id %}selected{% endif %}>{{ team.name }}</option>{% endfor %}
+        </select>
+        <button type="submit" class="btn btn-xs btn-outline">切换团队</button>
+      </form>
+      {% endif %}
+      {% if meeting_team_accounts|length > 1 %}
+      <form method="post" action="{{ url_for('switch_meeting_credential') }}" class="meeting-inline-switch">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="meeting-credential-id" class="meeting-context-label">会议账号</label>
+        <select id="meeting-credential-id" name="credential_id" class="form-control" required>
+          {% for acct in meeting_team_accounts %}
+          <option value="{{ acct.id }}" {% if meeting_credential and meeting_credential.id == acct.id %}selected{% endif %}>{{ acct.account_label or ('账号 #' ~ acct.id) }}{% if acct.is_default %}（默认）{% endif %}</option>
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-xs btn-outline">切换账号</button>
+      </form>
+      {% endif %}
+    </div>
+  </header>
+
+  {% if meeting_issue %}<p class="section-box" role="status">{{ meeting_issue[1] }}</p>{% endif %}
+  {% if can_initialize_team %}
+  <form method="post" action="{{ url_for('initialize_meeting_team') }}" class="meeting-shortcuts">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn btn-sm">绑定团队腾讯会议</button>
+  </form>
+  {% endif %}
+
+  <div id="meeting-next">{% include "meeting_next.html" %}</div>
+
+  <nav class="meeting-subnav" aria-label="会议次级导航">
+    <a class="btn btn-xs btn-outline" href="#my-meetings">我的会议</a>
+    <a class="btn btn-xs btn-outline" href="{{ url_for('personal_meeting_history') }}">查看会议历史</a>
+    {% if config.MEETING_SERIES_ENABLED and meeting_series_allowed %}<a class="btn btn-xs btn-outline" href="{{ url_for('meeting_series_page') }}">周期会议</a>{% endif %}
+    {% if can_bind_team %}
+    {% set binding_action = {'team_unbound': '扫码绑定团队腾讯会议', 'authorization_expired': '重新授权团队腾讯会议'}.get(meeting_issue[0]) if meeting_issue else none %}
+    <a class="btn btn-xs{{ '' if binding_action else ' btn-outline' }}" href="{{ url_for('meeting_team_account') }}{{ '#team-meeting-oauth-btn' if binding_action else '' }}">{{ binding_action or '管理团队账号与授权' }}</a>
+    {% endif %}
+    {% if current_user.is_admin and config.MODULE_MANAGEMENT_ENABLED %}<a class="btn btn-xs btn-outline" href="{{ url_for('module_management', module='meetings') }}">会议管理</a>{% endif %}
+    {% if current_user.is_system_admin %}<a class="btn btn-xs btn-outline" href="{{ url_for('meeting_overview') }}">会议总览与记录</a>{% endif %}
+  </nav>
+
+  {% if meeting_auth_manage_allowed %}
+  <details class="meeting-account-settings">
+    <summary>平台账号授权与健康状态 <span class="badge" id="meeting-auth-status">检查中</span></summary>
+    <section class="section-box" style="margin:10px 0 14px">
+      <div class="section-heading-row">
+        <div>
+          <h3>腾讯会议授权</h3>
+          <p id="meeting-risk-health" class="hint">账号保护状态检查中…</p>
+          <p class="hint">授权仅在账号登录异常时使用。请在腾讯会议授权页选择平台专用账号扫码生效。</p>
+        </div>
+      </div>
+      <button class="btn btn-sm" id="meeting-auth-start" type="button">更换账号 / 重新授权</button>
+      <a class="btn btn-sm hidden" id="meeting-auth-link" target="_blank" rel="noopener">打开腾讯会议授权</a>
+      <p class="hint" id="meeting-auth-message"></p>
+    </section>
+  </details>
+  {% elif can_bind_team and meeting_team %}
+  <details class="meeting-account-settings" style="margin-bottom:12px;">
+    <summary>账号保护与健康监控</summary>
+    <p id="meeting-risk-health" class="hint" style="margin:8px 0 0;">正在读取团队账号保护状态…</p>
+  </details>
+  {% endif %}
+
+  {% if meeting_oauth_operator and not meeting_auth_manage_allowed %}
+  <details class="meeting-account-settings">
+    <summary>账号授权恢复</summary>
+    <form id="meeting-oauth-recovery">
+      <label for="meeting-oauth-recovery-code">邮件恢复码</label>
+      <input id="meeting-oauth-recovery-code" class="form-control" autocomplete="one-time-code" required>
+      <button class="btn btn-sm" type="submit">验证恢复码</button>
+      <p class="hint" id="meeting-oauth-recovery-result" role="status"></p>
+    </form>
+  </details>
+  {% endif %}
+
+  {% if current_user.role == 'user' and meeting_teams %}
+  <details class="hint" style="margin-bottom:10px;"><summary>使用邀请码加入其他团队</summary>
+    <form method="get" action="{{ url_for('join_team_by_code') }}" class="meeting-shortcuts">
+      <label for="meeting-invite-code">团队邀请码</label>
+      <input id="meeting-invite-code" name="code" maxlength="13" required>
+      <button type="submit" class="btn btn-xs btn-outline">验证邀请码</button>
+    </form>
+  </details>
+  {% endif %}
+
+  {% if independent_needs_meeting %}
+  <section class="section-box" style="margin:14px 0;padding:18px;">
+    {% if latest_join_request and latest_join_request.status == 'pending' %}
+    <h3>团队入队申请审核中</h3>
+    <p class="hint">你已向团队「{{ latest_join_request.team.name if latest_join_request.team else '-' }}」申请加入，需待团队管理员审核批准并授权后方可使用团队腾讯会议；也可先在个人中心绑定个人腾讯会议独立预约。</p>
+    {% else %}
+    <h3>尚未绑定个人腾讯会议</h3>
+    <p class="hint">当前为独立个人账号且数据与其他团队完全隔离，暂不可直接预约。绑定个人腾讯会议或申请加入团队并获授权后立即可用。</p>
+    {% endif %}
+    <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;">
+      <a class="btn btn-sm" href="{{ url_for('account') }}#step-meeting">前往一键扫码绑定 →</a>
+      <a class="btn btn-sm btn-outline" href="{{ url_for('account') }}#step-join">输入邀请码申请加入团队</a>
+    </div>
+  </section>
+  {% else %}
+  {% if not meeting_service_enabled %}
+  <div class="alert alert-warning" role="status">腾讯会议预约服务当前未启用，请联系系统管理员。</div>
+  {% elif not meeting_enabled and not meeting_issue %}
+  <div class="alert alert-warning" role="status">当前账号没有会议预约权限，请联系管理员核对授权。</div>
+  {% endif %}
+
+  <div class="meeting-workspace">
+    <div class="meeting-controls">
+      <form id="meeting-form" data-team-id="{{ meeting_team.id if meeting_team else '' }}" {% if meeting_credential %}data-credential-id="{{ meeting_credential.id }}"{% endif %} data-draft-account="{{ current_user.id }}" data-can-book="{{ meeting_enabled|tojson }}" data-can-read-calendar="{{ meeting_calendar_enabled|tojson }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="form-group">
+          <label for="meeting-mode">预约方式</label>
+          <select id="meeting-mode" class="form-control">
+            <option value="scheduled">预约一次</option>
+            {% if config.MEETING_SERIES_ENABLED %}<option value="series">周期会议</option>{% endif %}
+            <option value="instant">立即会议</option>
+          </select>
+          <p class="hint" id="mode-hint">在指定时间开始一次会议。</p>
+        </div>
+        <div class="form-group">
+          <label for="meeting-title"><span class="meeting-step-label">1</span>选择会议主题</label>
+          <div class="meeting-topic-pills" id="meeting-topic-pills" role="group" aria-label="快捷主题">
+            <button type="button" class="quick-title-pill is-active" data-title="论文讨论">论文讨论</button>
+            <button type="button" class="quick-title-pill" data-title="课题讨论">课题讨论</button>
+            <button type="button" class="quick-title-pill" data-title="组会">组会</button>
+            <button type="button" class="quick-title-pill" data-title="其他">其他</button>
+          </div>
+          <select class="form-control" name="title" id="meeting-title" required {% if not meeting_enabled %}disabled{% endif %}>
+            <option value="论文讨论">论文讨论</option>
+            <option value="课题讨论">课题讨论</option>
+            <option value="组会">组会</option>
+            <option value="其他">其他</option>
+          </select>
+        </div>
+        <div class="form-group" id="custom-title-group" hidden>
+          <label for="custom-title">自定义主题</label>
+          <input class="form-control" id="custom-title" name="custom_title" maxlength="100" placeholder="请输入会议主题">
+        </div>
+        <div class="form-row">
+          <div class="form-group" id="start-group">
+            <label for="meeting-start-time"><span class="meeting-step-label">2</span>日期与开始时间（北京时间）</label>
+            <input class="form-control" type="datetime-local" id="meeting-start-time" name="start_time" required>
+          </div>
+          <div class="form-group">
+            <label for="duration-minutes"><span class="meeting-step-label">3</span>会议时长</label>
+            <select class="form-control" id="duration-minutes" required>
+              <option value="30" selected>30 分钟</option>
+              <option value="60">1 小时</option>
+              <option value="90">1.5 小时</option>
+              <option value="120">2 小时</option>
+              <option value="150">2.5 小时</option>
+              <option value="180">3 小时</option>
+              <option value="210">3.5 小时</option>
+              <option value="240">4 小时</option>
+            </select>
+            <input type="hidden" name="end_time">
+          </div>
+        </div>
+        {% if meeting_enabled %}
+        <p id="meeting-time-conflict" class="alert alert-warning" role="status" tabindex="-1" hidden></p>
+        <div id="meeting-time-alternatives" class="meeting-shortcuts" role="group" aria-label="可选预约时段" hidden></div>
+        <p id="meeting-draft-notice" class="hint" hidden>已恢复当前团队下保存的草稿时间和主题，请核对后提交。</p>
+        {% if meeting_recipients %}
+        <details class="section-box" open>
+          <summary>邮件通知参会人</summary>
+          {% if meeting_admins %}
+          <label for="recipient-admin">按管理员筛选</label>
+          <select class="form-control" id="recipient-admin">
+            <option value="">全部</option>
+            {% for admin in meeting_admins %}<option value="{{ admin.id }}">{{ admin.display_name or admin.username }}</option>{% endfor %}
+          </select>
+          {% endif %}
+          {% for person in meeting_recipients %}
+          <label class="recipient-option" data-admin-id="{{ person.id if person.role == 'admin' else person.parent_admin_id or '' }}">
+            <input type="checkbox" name="recipient_user_ids" value="{{ person.id }}"> {{ person.label }}
+          </label>
+          {% endfor %}
+        </details>
+        {% endif %}
+        {% endif %}
+        <button class="btn" id="submit-meeting" type="submit" {% if not meeting_enabled %}disabled{% endif %}>预约一次</button>
+      </form>
+      {% if config.MEETING_SERIES_ENABLED and meeting_series_allowed %}
+      <details class="section-box" id="series-panel" style="margin-top:18px">
+        <summary style="cursor:pointer">周期设置</summary>
+        <p class="hint">沿用上方主题、开始时间和时长；提交前一次性检查全部场次冲突。</p>
+        <div class="form-row">
+          <select class="form-control" id="series-frequency">
+            <option value="daily">每天</option>
+            <option value="weekly">每周</option>
+            <option value="biweekly">每两周</option>
+            <option value="weekdays">工作日</option>
+          </select>
+          <label>结束方式<select class="form-control" id="series-end-mode"><option value="count">按次数</option><option value="until">按结束日期</option></select></label>
+          <label id="series-count-group">次数<input class="form-control" id="series-count" type="number" min="1" max="50" value="4"></label>
+          <label id="series-until-group" hidden>结束日期（北京时间）<input class="form-control" id="series-until" type="date"></label>
+        </div>
+        <button class="btn btn-sm" id="series-meeting" type="button" {% if not meeting_enabled %}disabled{% endif %}>创建周期会议</button>
+      </details>
+      {% endif %}
+    </div>
+
+    <aside class="meeting-calendar-column">
+      <section id="meeting-calendar" class="section-box" style="margin:0">
+        <h3 style="margin-top:0;"><span class="meeting-step-label">4</span>当前团队时间占用（北京时间）</h3>
+        <div class="calendar-toolbar">
+          <button type="button" class="btn btn-xs" id="calendar-prev">上月</button>
+          <strong id="calendar-month"></strong>
+          <button type="button" class="btn btn-xs" id="calendar-today">回到今天</button>
+          <button type="button" class="btn btn-xs" id="calendar-next">下月</button>
+        </div>
+        <p id="calendar-today-label" class="hint"></p>
+        <div id="calendar-days" class="calendar-days"></div>
+        <div id="calendar-selection-banner" class="calendar-selection-banner" aria-live="polite">
+          <span>当前已选</span>
+          <strong id="calendar-selection-summary">请选择时段</strong>
+          <button type="button" id="calendar-next-free"{% if not meeting_calendar_enabled %} hidden{% endif %} class="cal-dur-pill" title="自动选中当天最近可用的连续空闲时段">选最近空闲</button>
+        </div>
+        <div class="calendar-duration-bar" id="calendar-duration-pills" role="group" aria-label="快捷时长">
+          <span class="calendar-duration-label">时长</span>
+          <button type="button" class="cal-dur-pill is-active" data-duration="30">30 分钟</button>
+          <button type="button" class="cal-dur-pill" data-duration="60">1 小时</button>
+          <button type="button" class="cal-dur-pill" data-duration="90">1.5 小时</button>
+          <button type="button" class="cal-dur-pill" data-duration="120">2 小时</button>
+          <button type="button" class="cal-dur-pill" data-duration="180">3 小时</button>
+          <button type="button" class="cal-dur-pill" data-duration="240">4 小时</button>
+        </div>
+        <p id="calendar-status" class="hint" aria-live="polite"></p>
+        <p id="calendar-availability" class="hint" role="status"{% if meeting_calendar_enabled %} hidden{% endif %}>当前无法查看占用情况。可先选择日期和时间。</p>
+        <div id="calendar-slots" class="calendar-slots-wrap"></div>
+        <p class="calendar-legend">
+          <span><i style="border:2px solid #086ad4;background:rgba(8,106,212,.16)"></i>已选</span>
+          <span><i style="border:1px solid #d97706;background:rgba(245,158,11,.15)"></i>今日</span>
+          <span id="calendar-busy-legend"{% if not meeting_calendar_enabled %} hidden{% endif %}><i style="border:1px solid #d92d20;background:rgba(190,50,50,.18)"></i>已占用</span>
+          <span id="calendar-buffer-legend"{% if not meeting_calendar_enabled %} hidden{% endif %}><i style="border:1px solid rgba(217,119,6,.55);background:rgba(245,158,11,.18)"></i>会后缓冲</span>
+          <span>点选开始时间，或按住拖动连续选择</span>
+        </p>
+      </section>
+    </aside>
+  </div>
+
+  <div id="meeting-message" class="alert hidden" role="status"></div>
+  <div id="meeting-progress" class="meeting-progress hidden" aria-live="polite">
+    <div class="meeting-progress-head"><strong id="meeting-progress-title">正在处理</strong><span id="meeting-progress-elapsed">已等待 0 秒</span></div>
+    <div class="meeting-progress-track"><span id="meeting-progress-bar"></span></div>
+    <p id="meeting-progress-detail" class="hint">请保持页面打开，系统会自动更新状态。</p>
+    <button type="button" class="btn btn-xs btn-outline" id="meeting-progress-refresh">立即刷新</button>
+  </div>
+
+  <div class="my-meetings-head">
+    <div>
+      <h3 id="my-meetings" tabindex="-1">我的会议</h3>
+      <p class="hint" style="margin:2px 0 0;">近期预约、参会信息及待核实事项</p>
+    </div>
+  </div>
+  <div id="meeting-list">{% include 'meeting_list.html' %}</div>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='meeting.js', v='meeting-ux-11') }}" defer></script>
+<script src="{{ url_for('static', filename='member-guidance.js') }}" defer></script>
+{% endblock %}

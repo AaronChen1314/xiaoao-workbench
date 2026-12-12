@@ -1,0 +1,100 @@
+{% extends 'base.html' %}
+{% block title %}团队交接{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css', v=3) }}">{% endblock %}
+{% block content %}
+<main class="glass-panel module-panel">
+  <a href="{{ url_for('module_members') }}">← 成员与团队</a>
+  <h1>团队交接</h1>
+  {% if not writes_enabled %}<p class="alert alert-info">交接保存已暂停。可查看团队和预览影响。</p>{% endif %}
+  <p>先预览主管理员、备用管理员和成员影响，再一次性保存。交接会改变团队管理范围，业务记录和成员账号保留。</p>
+  <form method="post" class="member-filters" id="team-handoff-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="preview">
+    <label>团队<select name="team_id" id="handoff-team-id" class="form-control" required><option value="">请选择团队</option>{% for team in teams %}<option value="{{ team.id }}" data-primary-id="{{ team.primary_admin_id or '' }}" data-backup-id="{{ team.backup_admin_id or '' }}"{% if preview and preview.team.id == team.id %} selected{% endif %}>{{ team.name }} · 当前主管理员 {{ team.primary_admin.display_name or team.primary_admin.username if team.primary_admin else '未指定' }}</option>{% endfor %}</select></label>
+    <label>按分组筛选候选人<select id="handoff-group-filter" class="form-control">
+      <option value="">全部分组（管理员与成员）</option>
+      <option value="__current_team__">仅当前所选团队</option>
+      {% for team in teams %}<option value="{{ team.id }}">团队：{{ team.name }}</option>{% endfor %}
+      <option value="__unassigned__">未分配团队的管理员</option>
+    </select></label>
+    <label>搜索候选人<input id="handoff-member-search" type="search" class="form-control" placeholder="搜索账号、姓名或备注" autocomplete="off"></label>
+    <label>主管理员<select name="primary_admin_id" id="handoff-primary-admin" class="form-control" required><option value="">请选择</option>{% for admin in admins %}<option value="{{ admin.id }}" data-team-id="{{ admin.team_id or '' }}" data-role="{{ admin.role }}" data-search="{{ ((admin.username or '') ~ ' ' ~ (admin.display_name or '') ~ ' ' ~ (admin.note or ''))|lower }}"{% if preview and preview.primary.id == admin.id %} selected{% endif %}>{{ admin.display_name or admin.username }}（{{ admin.username }}{% if admin.team %} · {{ admin.team.name }}{% endif %}）{% if admin.role == 'user' %}（会提升为管理员）{% endif %}</option>{% endfor %}</select></label>
+    <label>备用管理员<select name="backup_admin_id" id="handoff-backup-admin" class="form-control"><option value="">暂不指定</option>{% for admin in admins %}<option value="{{ admin.id }}" data-team-id="{{ admin.team_id or '' }}" data-role="{{ admin.role }}" data-search="{{ ((admin.username or '') ~ ' ' ~ (admin.display_name or '') ~ ' ' ~ (admin.note or ''))|lower }}"{% if preview and preview.backup and preview.backup.id == admin.id %} selected{% endif %}>{{ admin.display_name or admin.username }}（{{ admin.username }}{% if admin.team %} · {{ admin.team.name }}{% endif %}）{% if admin.role == 'user' %}（会提升为管理员）{% endif %}</option>{% endfor %}</select></label>
+    <button type="submit" class="btn btn-sm">预览交接</button>
+  </form>
+  <p class="hint" id="handoff-filter-status" role="status" aria-live="polite"></p>
+  {% if preview %}
+  <section class="section-box">
+    <h2>核对交接影响</h2>
+    <p>{{ preview.team.name }} · {{ preview.impact.members }} 名成员 · {{ preview.impact.mailboxes }} 个邮箱 · {{ preview.impact.contacts }} 条联系人 · {{ preview.impact.future_meetings }} 场未来已确认会议 · {{ preview.impact.meeting_followups }} 场会议待处理</p>
+    <p>主管理员：{{ preview.primary.display_name or preview.primary.username }}{% if preview.backup %} · 备用管理员：{{ preview.backup.display_name or preview.backup.username }}{% endif %}</p>
+    {% if preview.promotions %}<p>将提升 {{ preview.promotions|length }} 名已有成员。请让其重新登录。</p>{% endif %}{% if preview.removed %}<p>将撤销以下账号的团队管理权限并使其旧会话失效：{% for user in preview.removed %}{{ user.display_name or user.username }}{% if not loop.last %}、{% endif %}{% endfor %}</p>{% endif %}<p class="hint">交接后仍可在团队中查阅原有业务记录。</p>
+    {% if writes_enabled %}<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="apply"><input type="hidden" name="team_id" value="{{ preview.team.id }}"><input type="hidden" name="primary_admin_id" value="{{ preview.primary.id }}"><input type="hidden" name="backup_admin_id" value="{{ preview.backup.id if preview.backup else '' }}"><input type="hidden" name="preview_token" value="{{ preview.token }}"><button type="submit" class="btn btn-sm">确认交接</button></form>{% endif %}
+  </section>
+  {% endif %}
+  <h2>当前团队</h2>
+  {% for team in teams %}<article class="section-box" id="team-{{ team.id }}"><strong>{{ team.name }}</strong><p>主管理员：{{ team.primary_admin.display_name or team.primary_admin.username if team.primary_admin else '未指定' }} · 备用管理员：{{ team.backup_admin.display_name or team.backup_admin.username if team.backup_admin else '未指定' }} · {{ team.members|length }} 名成员</p>
+  <form method="post" action="{{ url_for('archive_team', team_id=team.id) }}" onsubmit="return confirm('删除这个团队？成员账号和历史记录会保留。')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="confirmed" value="yes">
+    <button type="submit" class="btn btn-xs btn-danger">删除团队</button>
+  </form></article>{% else %}<p class="hint">暂无独立团队。</p>{% endfor %}
+</main>
+{% endblock %}
+{% block scripts %}
+<script>
+(() => {
+  const teamSelect = document.getElementById('handoff-team-id');
+  const groupSelect = document.getElementById('handoff-group-filter');
+  const searchInput = document.getElementById('handoff-member-search');
+  const statusEl = document.getElementById('handoff-filter-status');
+  const candidateSelects = [
+    document.getElementById('handoff-primary-admin'),
+    document.getElementById('handoff-backup-admin'),
+  ].filter(Boolean);
+  if (!groupSelect || !searchInput || !candidateSelects.length) return;
+
+  function applyFilter() {
+    const query = searchInput.value.trim().toLowerCase();
+    let group = groupSelect.value;
+    if (group === '__current_team__') group = teamSelect?.value || '';
+    let visibleCount = 0;
+    let totalCount = 0;
+    candidateSelects.forEach((select, idx) => {
+      Array.from(select.options).forEach(opt => {
+        if (!opt.value) { opt.hidden = false; return; }
+        if (idx === 0) totalCount += 1;
+        const optTeam = opt.dataset.teamId || '';
+        const optSearch = opt.dataset.search || opt.textContent.toLowerCase();
+        const groupMatch = !group
+          || (group === '__unassigned__' ? !optTeam : optTeam === group);
+        const textMatch = !query || optSearch.includes(query);
+        const visible = opt.selected || (groupMatch && textMatch);
+        opt.hidden = !visible;
+        opt.disabled = !visible;
+        if (idx === 0 && groupMatch && textMatch) visibleCount += 1;
+      });
+    });
+    if (statusEl) {
+      statusEl.textContent = (query || group)
+        ? `当前筛选匹配 ${visibleCount} / ${totalCount} 名候选人。`
+        : `共 ${totalCount} 名候选人，可按团队分组或账号/姓名搜索。`;
+    }
+  }
+
+  searchInput.addEventListener('input', applyFilter);
+  groupSelect.addEventListener('change', applyFilter);
+  teamSelect?.addEventListener('change', () => {
+    const selectedOpt = teamSelect.selectedOptions?.[0];
+    if (selectedOpt && selectedOpt.value) {
+      const primaryEl = document.getElementById('handoff-primary-admin');
+      const backupEl = document.getElementById('handoff-backup-admin');
+      if (primaryEl && selectedOpt.dataset.primaryId !== undefined) primaryEl.value = selectedOpt.dataset.primaryId;
+      if (backupEl && selectedOpt.dataset.backupId !== undefined) backupEl.value = selectedOpt.dataset.backupId;
+      groupSelect.value = '__current_team__';
+    }
+    applyFilter();
+  });
+  applyFilter();
+})();
+</script>
+{% endblock %}

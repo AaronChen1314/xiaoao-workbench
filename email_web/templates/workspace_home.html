@@ -1,0 +1,93 @@
+{% extends 'base.html' %}
+{% block title %}工作台首页 · 小奥工作台{% endblock %}
+{% block head %}
+<style>
+  .wh-wrap { max-width: 880px; margin: 24px auto; padding: 26px; }
+  .wh-head { margin-bottom: 18px; }
+  .wh-head h1 { margin: 0 0 6px; font-size: 24px; }
+  .wh-head p { margin: 0; color: var(--site-muted, #667085); font-size: 14px; }
+  .wh-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .wh-next { margin-bottom: 18px; }
+  .wh-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 18px;
+    border-radius: 14px;
+    border: 1px solid var(--site-border, #dce4f2);
+    background: var(--site-panel, #fff);
+    text-decoration: none;
+    color: inherit;
+    transition: border-color .16s ease, transform .16s ease;
+  }
+  .wh-card:hover { border-color: var(--site-accent, #086ad4); transform: translateY(-1px); }
+  .wh-card h2 { margin: 0 0 4px; font-size: 17px; color: var(--site-accent, #086ad4); }
+  .wh-card p { margin: 0; font-size: 13.5px; color: var(--site-muted, #667085); line-height: 1.5; }
+  .wh-card-cta { font-size: 13px; font-weight: 600; color: var(--site-accent, #086ad4); }
+</style>
+{% endblock %}
+{% block content %}
+<main class="glass-panel wh-wrap">
+  <div class="wh-head">
+    <h1>欢迎来到小奥工作台</h1>
+    <p>{{ current_user.display_name or current_user.username }}</p>
+  </div>
+  {% if next_step %}
+  <section class="wh-card wh-next" aria-label="下一步">
+    <div><h2>{{ next_step.title }}</h2><p>{{ next_step.detail }}</p></div>
+    {% if next_step.links %}<div>{% for link in next_step.links %}{% if not loop.first %} · {% endif %}<a href="{{ link.href }}">{{ link.text }}</a>{% endfor %}</div>{% endif %}
+  </section>
+  {% endif %}
+  <div class="wh-grid">
+    <a class="wh-card" href="{{ url_for('dashboard') }}">
+      <div>
+        <h2>邮件获取</h2>
+        <p>查看已授权或已绑定的邮箱并快速提取验证码。</p>
+      </div>
+      <span class="wh-card-cta">进入邮件获取 →</span>
+    </a>
+    {% if meeting_nav_allowed %}
+    <a class="wh-card" href="{{ url_for('meeting_page') }}">
+      <div>
+        <h2>腾讯会议预约</h2>
+        <p>查看会议日历、预约会议及管理周期日程。</p>
+      </div>
+      <span class="wh-card-cta">进入会议预约 →</span>
+    </a>
+    {% endif %}
+    <a class="wh-card" href="{{ url_for('ai_hub.page') }}">
+      <div>
+        <h2>AI 情报</h2>
+        <p>浏览每日 AI 动态与技术资讯。</p>
+      </div>
+      <span class="wh-card-cta">进入 AI 情报 →</span>
+    </a>
+    <a class="wh-card" href="{{ url_for('account') }}">
+      <div>
+        <h2>个人中心</h2>
+        <p>完善个人邮箱、腾讯会议授权、团队及安全设置。</p>
+      </div>
+      <span class="wh-card-cta">打开个人中心 →</span>
+    </a>
+    {% if can_open_xiaoao_secretary() %}
+    <a class="wh-card" href="{{ url_for('secretary_center.page', entry='xiaoao') }}">
+      <div>
+        <h2>个人秘书</h2>
+        <p>日程提醒、备忘录与待办通知管理。</p>
+      </div>
+      <span class="wh-card-cta">打开个人秘书 →</span>
+    </a>
+    {% endif %}
+    {% if current_user.is_admin %}
+    <a class="wh-card" href="{{ url_for('module_members') if config.MODULE_MANAGEMENT_ENABLED else url_for('admin') }}">
+      <div>
+        <h2>管理工作台</h2>
+        <p>管理团队成员、邀请码与使用权限。</p>
+      </div>
+      <span class="wh-card-cta">进入管理工作台 →</span>
+    </a>
+    {% endif %}
+  </div>
+</main>
+{% endblock %}

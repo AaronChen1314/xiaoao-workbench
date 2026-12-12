@@ -1,0 +1,31 @@
+{% extends 'base.html' %}
+{% block title %}我的会议历史{% endblock %}
+{% block content %}
+<main class="glass-panel dashboard-panel">
+  <a href="{{ url_for('meeting_page') }}#my-meetings">← 我的会议</a>
+  <h1>会议历史</h1>
+  {% for booking in page.items %}
+  <article class="history-item">
+    <div><strong>{{ booking.title }}</strong>
+      <div class="hist-meta">{{ booking.start_time|bj_time('%Y-%m-%d %H:%M') }} 至 {{ booking.end_time|bj_time('%H:%M') }}（北京时间）</div>
+      <div class="hint">{{ {'confirmed':'已结束','cancelled':'已取消','failed':'创建失败'}.get(booking.status,'已归档') }}</div>
+    </div>
+  </article>
+  {% else %}<p>暂无会议历史。</p>{% endfor %}
+  <nav aria-label="会议历史分页" class="module-actions">
+    {% if page.has_prev %}<a class="btn btn-sm btn-outline" href="{{ url_for('personal_meeting_history', page=page.prev_num) }}">上一页</a>{% endif %}
+    {% if page.has_next %}<a class="btn btn-sm btn-outline" href="{{ url_for('personal_meeting_history', page=page.next_num) }}">下一页</a>{% endif %}
+  </nav>
+  {% if page.items %}
+  <details class="section-box">
+    <summary>管理历史记录</summary>
+    <p class="hint">清除后，你的历史列表会隐藏这些记录。管理员仍可查看。</p>
+    <form id="clear-meeting-history-form" method="post" action="{{ url_for('clear_meeting_history') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="source" value="history">
+      <button type="submit" class="btn btn-sm btn-outline">清除历史记录</button>
+    </form>
+  </details>
+  {% endif %}
+</main>
+{% endblock %}

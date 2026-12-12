@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Codex 邀请助手{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/codex_invite.min.css') }}?v=1">{% endblock %}
+{% block content %}
+<main class="invite-workbench" id="invite-workbench">
+  <header class="invite-hero">
+    <div>
+      <p class="eyebrow">PRIVATE OPERATIONS</p>
+      <h1>Codex 邀请助手</h1>
+      <p>自动分配 Outlook、监测可信邀请邮件；接受状态与奖励到账始终由你在官方界面确认。</p>
+    </div>
+    <button class="gold-button" id="create-task" type="button">＋ 一键创建任务</button>
+  </header>
+
+  <section class="metric-grid" aria-label="工作台概览">
+    <article><span>需要处理</span><strong id="metric-action">—</strong></article>
+    <article><span>正在监测</span><strong id="metric-monitoring">—</strong></article>
+    <article><span>可用账号</span><strong id="metric-available">—</strong></article>
+    <article><span>授权隔离</span><strong id="metric-quarantined">—</strong></article>
+  </section>
+
+  <div class="invite-notice" id="invite-notice">正在安全加载任务与账号池…</div>
+
+  <section class="invite-panel action-panel">
+    <div class="panel-heading"><div><p>PRIORITY QUEUE</p><h2>需要处理</h2></div><span>按风险和可行动性排序</span></div>
+    <div class="task-list" id="tasks-action"></div>
+  </section>
+
+  <section class="invite-panel">
+    <div class="panel-heading"><div><p>MAIL WATCH</p><h2>正在监测</h2></div><span>页面打开时 5 → 60 秒退避查信</span></div>
+    <div class="task-list" id="tasks-monitoring"></div>
+  </section>
+
+  <section class="invite-panel">
+    <div class="panel-heading"><div><p>HUMAN CHECKPOINT</p><h2>等待官方确认</h2></div><span>打开链接不会改变任务状态</span></div>
+    <div class="task-list" id="tasks-official"></div>
+  </section>
+
+  <section class="invite-panel">
+    <div class="panel-heading account-heading">
+      <div><p>CREDENTIAL VAULT</p><h2>Outlook 账号池</h2></div>
+      <div class="heading-actions">
+        <a class="outline-button" href="{{ url_for('codex_invite.outlook_connect') }}">OAuth 快速接入</a>
+        <button class="outline-button" id="test-all" type="button">健康检查全部</button>
+      </div>
+    </div>
+    <div class="account-grid" id="account-list"></div>
+    <details class="import-box">
+      <summary>批量接入（兜底方式，先预览再写入）</summary>
+      <p>每行使用“邮箱,refresh_token”或兼容旧格式“邮箱----密码----tenant----refresh_token”。旧密码不会导入。</p>
+      <textarea id="import-text" rows="6" autocomplete="off" spellcheck="false" placeholder="outlook@example.com,refresh_token"></textarea>
+      <div class="import-actions"><button class="outline-button" id="preview-import" type="button">无写入预览</button><button class="gold-button" id="commit-import" type="button" disabled>提交选中有效记录</button></div>
+      <div id="import-preview"></div>
+    </details>
+  </section>
+
+  <section class="invite-panel">
+    <div class="panel-heading"><div><p>AUDIT TRAIL</p><h2>历史与异常</h2></div><span>终态详情保留 30 天，敏感字段会提前清除</span></div>
+    <div class="task-list" id="tasks-history"></div>
+  </section>
+</main>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='codex_invite.min.js') }}?v=4" defer></script>{% endblock %}

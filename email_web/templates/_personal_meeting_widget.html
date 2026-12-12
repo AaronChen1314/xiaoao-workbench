@@ -1,0 +1,62 @@
+{% set initial_oauth = personal_meeting.auth_status if personal_meeting and personal_meeting.provider_mode == 'tmeet_oauth' else 'idle' %}
+<div class="pb-meeting-head">
+  <span class="pb-status-badge {{ 'is-ok' if initial_oauth == 'authenticated' else ('is-err' if initial_oauth in ['expired', 'failed', 'error'] else ('is-pending' if initial_oauth in ['starting', 'awaiting_authorization'] else '')) }}"
+        id="{{ widget_prefix }}-oauth-status">
+    {%- if initial_oauth == 'authenticated' -%}
+      已授权{% if personal_meeting and personal_meeting.account_label %}（{{ personal_meeting.account_label }}）{% endif %}
+    {%- elif initial_oauth == 'expired' -%}
+      授权失效
+    {%- elif initial_oauth in ['failed', 'error'] -%}
+      授权失败
+    {%- elif initial_oauth in ['starting', 'awaiting_authorization'] -%}
+      授权中
+    {%- else -%}
+      未授权
+    {%- endif -%}
+  </span>
+  {% if show_meeting_entry and initial_oauth == 'authenticated' %}
+  <a class="btn btn-xs" href="{{ url_for('meeting_page') }}">前往会议预约 →</a>
+  {% endif %}
+</div>
+
+<div class="pb-actions" style="margin-top:8px;">
+  <button type="button" class="btn {{ 'btn-sm' if compact_buttons else '' }}" id="{{ widget_prefix }}-oauth-btn">一键扫码授权腾讯会议</button>
+  <button type="button" class="btn {{ 'btn-sm' if compact_buttons else '' }} btn-outline" id="{{ widget_prefix }}-oauth-check-btn">一键校验授权状态</button>
+</div>
+
+<div class="pb-qr-box" id="{{ widget_prefix }}-qr-box" hidden>
+  <img id="{{ widget_prefix }}-oauth-qr" class="pb-qr-img" alt="腾讯会议扫码授权二维码" hidden>
+  <a id="{{ widget_prefix }}-oauth-link" class="btn btn-xs btn-outline" target="_blank" rel="noopener" hidden>在微信或浏览器中打开授权 ↗</a>
+</div>
+
+<p id="{{ widget_prefix }}-meeting-msg" class="pb-msg" role="status" hidden></p>
+
+{% if show_openapi_advanced %}
+<details class="pb-advanced" style="margin-top:10px;">
+  <summary>高级设置 · 企业 OpenAPI 密钥</summary>
+  <p class="hint">密钥可加密保存。当前预约通过上方扫码授权完成。</p>
+  <form id="{{ widget_prefix }}-openapi-form" style="margin-top:10px;">
+    <div class="form-group">
+      <label for="{{ widget_prefix }}-appid">AppId</label>
+      <input id="{{ widget_prefix }}-appid" class="form-control" value="{{ personal_meeting.api_app_id if personal_meeting else '' }}" placeholder="腾讯会议 AppId">
+    </div>
+    <div class="form-group">
+      <label for="{{ widget_prefix }}-sid">SecretId</label>
+      <input id="{{ widget_prefix }}-sid" type="password" class="form-control" value="{{ personal_meeting.secret_id_mask if personal_meeting else '' }}" placeholder="SecretId（后端脱敏保存）">
+    </div>
+    <div class="form-group">
+      <label for="{{ widget_prefix }}-skey">SecretKey</label>
+      <input id="{{ widget_prefix }}-skey" type="password" class="form-control" value="{{ personal_meeting.secret_key_mask if personal_meeting else '' }}" placeholder="SecretKey（后端脱敏保存）">
+    </div>
+    <button type="submit" class="btn btn-sm">加密保存密钥</button>
+  </form>
+</details>
+{% endif %}
+
+{% if show_step_controls %}
+<div class="pb-actions" style="margin-top:12px;">
+  <button type="button" class="btn btn-outline" id="{{ widget_prefix }}-step3-panel-prev">上一步</button>
+  <button type="button" class="btn btn-outline" id="{{ widget_prefix }}-btn-skip-meeting-panel">暂时跳过</button>
+  <button type="button" class="btn" id="{{ widget_prefix }}-step3-next" {% if initial_oauth != 'authenticated' %}hidden{% endif %}>下一步 →</button>
+</div>
+{% endif %}

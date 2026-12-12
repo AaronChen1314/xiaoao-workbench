@@ -1,0 +1,48 @@
+.login-email-panel{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;padding:28px 30px;border:1px solid var(--site-border,rgba(148,163,184,.35));border-radius:18px;background:var(--site-panel-alt,rgba(30,41,59,.62));color:var(--site-text,#e2e8f0);margin-bottom:22px}
+.login-email-panel.has-choices{grid-template-columns:minmax(0,1fr) minmax(330px,430px);align-items:center}
+.login-email-intro h3{margin:0 0 10px;font-size:20px;letter-spacing:-.02em;color:var(--site-text,#f8fafc)}
+.login-email-intro p{margin:0;line-height:1.75;color:var(--site-muted,#cbd5e1)}
+.login-email-form{display:grid;gap:11px}
+.login-email-form label{font-size:13px;color:var(--site-text,#e2e8f0)}
+.login-email-form .form-control{margin:0}
+.login-email-confirm{display:flex;align-items:flex-start;gap:9px;line-height:1.5}
+.login-email-confirm input{margin-top:3px;accent-color:var(--site-focus,#0071e3)}
+.login-email-current{display:flex;flex:1;min-width:220px;flex-direction:column;justify-content:center;padding:11px 14px;border:1px solid var(--site-border,rgba(148,163,184,.28));border-radius:10px;background:var(--site-panel,rgba(15,23,42,.36))}
+.login-email-current span{font-size:12px;color:var(--site-muted,#94a3b8)}
+.login-email-current strong{margin-top:3px;color:var(--site-text,#e2e8f0);font-size:15px}
+.login-email-expiry{margin:10px 0 0;color:var(--site-muted,#94a3b8);font-size:12px}
+.login-email-expiry strong{color:var(--site-accent,#0066cc);font-weight:700}
+.login-email-note{margin:0;color:var(--site-muted,#94a3b8);font-size:12px;line-height:1.5}
+.extractor-workspace{gap:18px}
+.extractor-controls,.extractor-output{padding:24px;border-radius:18px}
+.extractor-section-heading{margin-bottom:18px}
+.extractor-section-heading h3{font-size:17px}
+.extractor-controls #fetch_btn{min-height:50px}
+.extractor-activity{display:flex;flex-direction:column;gap:16px;margin-top:20px;padding:18px 22px;border:1px solid var(--site-border,#d3d8e1);border-radius:16px;background:var(--site-panel-alt,#eff1f5);color:var(--site-text,#1d1d1f)}
+.extractor-activity-head{display:flex;align-items:center;justify-content:space-between;gap:24px;width:100%}
+.extractor-activity h3{margin:0 0 5px;font-size:15px;color:var(--site-text,#1d1d1f)}
+.extractor-activity p{margin:0;color:var(--site-muted,#59616e);font-size:13px}
+.extractor-activity dl{display:flex;gap:26px;margin:0}
+.extractor-activity dl div{min-width:58px;text-align:right}
+.extractor-activity dt{color:var(--site-muted,#59616e);font-size:12px;font-weight:500}
+.extractor-activity dd{margin:5px 0 0;color:var(--site-text,#1d1d1f);font-size:22px;font-weight:700}
+.extraction-records-wrap{width:100%;max-height:280px;overflow:auto;border:1px solid var(--site-border,#d3d8e1);border-radius:12px;background:var(--site-panel,#fff)}
+.extraction-records-table{width:100%;font-size:13px;border-collapse:collapse}
+.extraction-records-table th,.extraction-records-table td{padding:9px 12px;text-align:left;border-bottom:1px solid var(--site-border,#d3d8e1)}
+.extraction-records-empty{margin:0}
+html[data-site-theme="light"] .focused-workspace .extractor-controls,
+html[data-site-theme="light"] .focused-workspace .extractor-output,
+html[data-site-theme="light"] .focused-workspace .extractor-activity{background:#eff1f5!important;border:1px solid #d3d8e1!important}
+html[data-site-theme="light"] .focused-workspace .result-box,
+html[data-site-theme="light"] .focused-workspace .extraction-records-wrap{background:#fff!important;border-color:#c6cdd8!important}
+html[data-site-theme="light"] .focused-workspace .extractor-usage-details>summary,
+html[data-site-theme="light"] .focused-workspace .quota-hint-detail,
+html[data-site-theme="light"] .focused-workspace .message-text,
+html[data-site-theme="light"] .focused-workspace .status-text{color:#424955!important}
+@media(max-width:760px){
+  .extractor-page{padding:24px 20px}
+  .login-email-panel.has-choices{grid-template-columns:1fr}
+  .extractor-activity-head{align-items:flex-start;flex-direction:column}
+  .extractor-activity dl{width:100%;justify-content:space-between;gap:12px}
+  .extractor-activity dl div{text-align:left}
+}

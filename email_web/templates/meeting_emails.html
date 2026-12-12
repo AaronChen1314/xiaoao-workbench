@@ -1,0 +1,113 @@
+{% extends 'base.html' %}
+{% block title %}会议通知 · 小奥工作台{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css', v=10) }}">
+<style>
+  .qq-assistant-form {display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;align-items:end}
+  .qq-assistant-form label {display:flex;flex-direction:column;gap:6px;color:var(--site-text,#1d1d1f);font-size:13px}
+  .qq-assistant-form .qq-wide {grid-column:1/-1}
+  .qq-assistant-form .form-control {width:100%;box-sizing:border-box}
+  .qq-tools {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+  .qq-status {min-height:24px;margin:12px 0;color:var(--site-text,#1d1d1f)}
+  .qq-status[data-kind="error"] {color:var(--site-danger,#b42318)}
+  .qq-status[data-kind="success"] {color:var(--site-success,#087443)}
+  .qq-assistant-table td {overflow-wrap:anywhere;max-width:340px;vertical-align:top}
+  .qq-assistant-table .qq-row-actions {display:flex;flex-wrap:wrap;gap:6px}
+  .qq-muted {font-size:12px;color:var(--site-muted,#59616e)}
+</style>
+{% endblock %}
+{% block content %}
+<div class="glass-panel module-panel admin-panel admin-workspace">
+  <div class="admin-heading">
+    <div><h2>会议通知</h2><p>统一管理会议通知邮箱{% if current_user.is_system_admin %}、QQ 绑定与团队通讯录{% endif %}。</p></div>
+    {% if current_user.is_system_admin %}<a class="btn btn-sm btn-outline" href="#qq-assistant-admin">QQ 绑定与联系人</a>{% endif %}
+  </div>
+  {% if config.MODULE_MANAGEMENT_ENABLED %}{% set admin_section = 'meetings' %}{% set compact_admin_nav = current_user.is_system_admin %}{% include 'admin_section_nav.html' %}{% endif %}
+  {% set meeting_section = 'notifications' %}{% include '_meeting_admin_nav.html' %}
+
+  <section class="section-box" aria-labelledby="notify-email-heading">
+    <h3 id="notify-email-heading">会议通知邮箱</h3>
+    <p class="hint">默认使用数字账号对应的 QQ 邮箱。普通管理员仅可配置自己及本团队成员，系统管理员可配置全站。腾讯会议创建失败告警及会议通知均按此处邮箱发送。</p>
+    <form method="get" class="member-filters admin-filter-bar">
+      <label>查找通知联系人<input type="search" name="q" class="form-control" value="{{ search }}" maxlength="120" placeholder="姓名或账号"></label>
+      <button type="submit" class="btn btn-sm">搜索</button>
+      {% if search %}<a class="btn btn-sm btn-outline" href="{{ url_for('admin_meeting_notifications') }}">清除</a>{% endif %}
+    </form>
+    <div class="table-wrap"><table class="admin-table admin-notice-table">
+      <thead><tr><th>成员</th><th>通知邮箱</th><th>接收通知</th><th>操作</th></tr></thead>
+      <tbody>
+      {% for user in users %}
+      {% set row_form = 'notify-form-' ~ user.id %}
+      <tr>
+        <th scope="row"><strong>{{ user.display_name or user.username }}</strong><div class="hint">{{ user.username }}</div></th>
+        <td><input form="{{ row_form }}" id="notify-email-{{ user.id }}" type="email" name="email" value="{{ addresses[user.id] }}" class="form-control" required aria-label="{{ user.username }} 的通知邮箱"></td>
+        <td><label><input form="{{ row_form }}" type="checkbox" name="email_enabled" value="1" {% if not preferences.get(user.id) or preferences[user.id].email_enabled %}checked{% endif %}> 接收会议通知</label></td>
+        <td><form id="{{ row_form }}" method="post" action="{{ url_for('admin_meeting_notifications', q=search or none, page=pagination.page if pagination.page > 1 else none) }}" data-admin-submit-once>
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="user_id" value="{{ user.id }}">
+          <button class="btn btn-sm btn-outline" type="submit">保存邮箱</button>
+        </form></td>
+      </tr>
+      {% else %}
+      <tr><td colspan="4">{{ '没有匹配的成员，请调整搜索。' if search else '当前管理范围内没有可配置的成员。' }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <nav class="module-actions" aria-label="通知联系人分页">
+      <span>共 {{ pagination.total }} 人</span>
+      {% if pagination.has_prev %}<a class="btn btn-sm btn-outline" href="{{ url_for('admin_meeting_notifications', q=search or none, page=pagination.prev_num) }}">上一页</a>{% endif %}
+      {% if pagination.has_next %}<a class="btn btn-sm btn-outline" href="{{ url_for('admin_meeting_notifications', q=search or none, page=pagination.next_num) }}">下一页</a>{% endif %}
+    </nav>
+  </section>
+
+  {% if current_user.is_system_admin %}
+  <div id="qq-assistant-admin" style="margin-top:20px">
+    <div class="admin-heading">
+      <div><h3>QQ 绑定与联系人</h3><p class="hint">仅系统管理员可见。用于授权团队成员绑定 QQ 机器人并统一维护会议通知通讯录。</p></div>
+      <span class="admin-heading-badge">{{ 'QQ 助手已启用' if qq_assistant_enabled else 'QQ 助手已关闭' }}</span>
+    </div>
+    <div class="qq-tools"><button class="btn btn-sm" type="button" id="qq-refresh">刷新 QQ 与联系人状态</button></div>
+    <p id="qq-admin-status" class="qq-status" role="status" aria-live="polite"></p>
+    <p id="qq-admin-summary" class="hint"></p>
+    <p id="qq-worker-status" class="hint" role="status"></p>
+
+    <section class="section-box">
+      <h4>QQ 用户授权</h4>
+      <form id="qq-binding-form" class="qq-assistant-form">
+        <label>网站用户<select name="user_id" class="form-control" required><option value="">请选择</option>{% for user in qq_users %}<option value="{{ user.id }}">{{ user.display_name or user.username }}（{{ user.username }}）</option>{% endfor %}</select></label>
+        <input name="account_id" type="hidden" value="default">
+        <label>QQ OpenID<input name="qq_openid" class="form-control" maxlength="255" required autocomplete="off" spellcheck="false"></label>
+        <label>审核状态<select name="status" class="form-control"><option value="active">通过审核并授权</option><option value="pending">等待审核</option></select></label>
+        <label><span><input name="sync_contact" type="checkbox" checked> 同时同步通讯录（保留已有姓名、邮箱及停用状态）</span></label>
+        <div><button class="btn btn-sm" type="submit">核验并保存授权</button></div>
+        <details class="qq-wide"><summary>高级：多个机器人账号</summary><p class="hint">通常使用 default；更换前请核对可信消息来源。</p><input id="qq-binding-account" class="form-control" maxlength="80" value="default" aria-label="机器人账号"></details>
+      </form>
+      <div class="table-wrap" style="margin-top:18px"><table class="admin-table qq-assistant-table"><thead><tr><th>网站用户</th><th>机器人账号</th><th>QQ OpenID</th><th>状态</th><th>最近交互</th><th>操作</th></tr></thead><tbody id="qq-binding-rows"><tr><td colspan="6">正在读取…</td></tr></tbody></table></div>
+    </section>
+
+    <section class="section-box">
+      <h4>会议通讯录（联系人）</h4>
+      <form id="qq-contact-form" class="qq-assistant-form">
+        <input name="id" type="hidden">
+        <label>所属团队<select name="scope_admin_id" class="form-control" required><option value="">请选择团队管理员</option>{% for user in qq_users if user.is_admin %}<option value="{{ user.id }}">{{ user.display_name or user.username }}（{{ user.username }}）</option>{% endfor %}</select></label>
+        <label>姓名<input name="name" class="form-control" maxlength="120" required autocomplete="off"></label>
+        <label>通知邮箱<input name="email" class="form-control" type="email" maxlength="255" autocomplete="off"></label>
+        <label>QQ 机器人账号<input name="account_id" class="form-control" value="default" maxlength="80" required autocomplete="off"></label>
+        <label>QQ OpenID（可选）<input name="qq_openid" class="form-control" maxlength="255" autocomplete="off" spellcheck="false"></label>
+        <label>关联网站用户<select name="user_id" class="form-control"><option value="">外部联系人</option>{% for user in qq_users %}<option value="{{ user.id }}">{{ user.display_name or user.username }}（{{ user.username }}）</option>{% endfor %}</select></label>
+        <details class="qq-wide" id="qq-contact-advanced"><summary>高级：腾讯会议原生受邀人</summary><label>腾讯会议 OpenID（可选）<input name="tmeet_openid" class="form-control" maxlength="255" autocomplete="off" spellcheck="false"></label></details>
+        <label>联系人状态<select name="is_active" class="form-control"><option value="true">可用</option><option value="false">停用</option></select></label>
+        <div class="qq-tools"><button class="btn btn-sm" type="submit" id="qq-contact-submit">添加联系人</button><button class="btn btn-sm" type="button" id="qq-contact-reset" hidden>退出编辑</button></div>
+      </form>
+      <div class="table-wrap" style="margin-top:18px"><table class="admin-table qq-assistant-table"><thead><tr><th>姓名</th><th>邮箱</th><th>QQ OpenID</th><th>关联用户 / 团队</th><th>状态</th><th>操作</th></tr></thead><tbody id="qq-contact-rows"><tr><td colspan="6">正在读取…</td></tr></tbody></table></div>
+    </section>
+
+    <section class="section-box">
+      <h4>QQ 通知发送记录</h4>
+      <div class="table-wrap"><table class="admin-table qq-assistant-table"><thead><tr><th>会议 / 版本</th><th>收件人</th><th>事件</th><th>状态</th><th>计划时间</th><th>尝试 / 错误</th><th>邮件备用通知</th></tr></thead><tbody id="qq-notification-rows"><tr><td colspan="7">正在读取…</td></tr></tbody></table></div>
+    </section>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='admin-workspace.js') }}" defer></script>{% if current_user.is_system_admin %}<script src="{{ url_for('static', filename='qq_assistant.js') }}?v=2" defer></script>{% endif %}{% endblock %}

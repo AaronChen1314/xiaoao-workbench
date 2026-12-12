@@ -1,0 +1,111 @@
+{% extends 'base.html' %}
+{% block title %}团队腾讯会议账号{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/onboarding.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css', v=10) }}">{% endblock %}
+{% block content %}
+<div class="glass-panel module-panel admin-workspace">
+  <h1>{{ team.name }} · 腾讯会议账号</h1>
+  {% if current_user.is_admin and config.MODULE_MANAGEMENT_ENABLED %}{% set admin_section = 'meetings' %}{% set compact_admin_nav = current_user.is_system_admin %}{% include 'admin_section_nav.html' %}{% endif %}
+  {% set meeting_section = 'account' %}{% set show_team_account = true %}{% include '_meeting_admin_nav.html' %}
+  <p><a href="{{ url_for('meeting_page') }}">返回会议工作台</a></p>
+  {% with widget_prefix='team-meeting', compact_buttons=true, show_meeting_entry=false, show_openapi_advanced=true, show_step_controls=false %}
+    {% include '_personal_meeting_widget.html' %}
+  {% endwith %}
+
+  <section class="section-box" style="margin-top:16px;">
+    <div class="section-heading-row" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+      <div>
+        <h2 style="margin:0;">团队已绑定腾讯会议账号（{{ team_accounts|length }}）</h2>
+        <p class="hint" style="margin:4px 0 0;">每个团队独立隔离保存凭证；停用或切换默认账号不会丢失原有历史会议记录。</p>
+      </div>
+      <button type="button" class="btn btn-sm btn-outline" id="team-meeting-add-account-btn">+ 新增团队腾讯会议账号</button>
+    </div>
+    {% if team_accounts %}
+    <div style="display:grid;gap:12px;margin-top:12px;">
+      {% for acct in team_accounts %}
+      <article class="section-box" style="margin:0;padding:12px 14px;border:1px solid {{ '#086ad4' if acct.id == selected_cred_id else 'var(--site-border,#d4dbe5)' }};">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+          <div>
+            <strong>{{ acct.account_label or ('账号 #' ~ acct.id) }}</strong>
+            {% if acct.is_default %}<span class="badge badge-success">默认账号</span>{% endif %}
+            {% if not acct.is_enabled %}<span class="badge">已停用</span>{% endif %}
+            <span class="badge {{ 'badge-success' if acct.auth_status == 'authenticated' else 'badge-warning' }}">
+              {{ {'authenticated':'授权正常','expired':'授权失效','unconfigured':'未配置','idle':'待授权'}.get(acct.auth_status, acct.auth_status) }}
+            </span>
+            <p class="hint" style="margin:6px 0 0;">
+              今日已建 {{ acct.today_created_count }}/100 场 · 待处理 {{ acct.pending_tasks }} 条 · 待核实 {{ acct.unknown_tasks }} 条 · 24h异常 {{ acct.last_24h_risk_events }} 条
+              {% if acct.last_success_at %} · 最近成功 {{ acct.last_success_at[:19].replace('T', ' ') }} UTC{% endif %}
+              {% if acct.rate_limited_until %} · 限流退避至 {{ acct.rate_limited_until[:19].replace('T', ' ') }} UTC{% endif %}
+              {% if acct.last_error_code %} · 最近异常：{{ acct.last_error_message or acct.last_error_code }}{% endif %}
+            </p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            {% if acct.id != selected_cred_id %}
+            <a class="btn btn-xs btn-outline" href="{{ url_for('meeting_team_account', credential_id=acct.id) }}">管理此账号授权</a>
+            {% endif %}
+            {% if acct.is_enabled and not acct.is_default %}
+            <form method="post" action="{{ url_for('meeting_team_account', credential_id=acct.id) }}" style="display:inline;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="team_id" value="{{ team.id }}">
+              <input type="hidden" name="credential_id" value="{{ acct.id }}">
+              <button class="btn btn-xs" type="submit" name="operation" value="set_default">设为默认</button>
+            </form>
+            {% endif %}
+            <button type="button" class="btn btn-xs btn-outline js-team-reauth-cred" data-credential-id="{{ acct.id }}">重新授权此账号</button>
+            {% if acct.is_enabled %}
+            <form method="post" action="{{ url_for('meeting_team_account', credential_id=acct.id) }}" style="display:inline-flex;gap:6px;align-items:center;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="team_id" value="{{ team.id }}">
+              <input type="hidden" name="credential_id" value="{{ acct.id }}">
+              <label style="font-size:12px;margin:0;"><input type="checkbox" name="confirm_account_change" value="yes" required> 确认停用</label>
+              <button class="btn btn-xs btn-danger" type="submit" name="operation" value="disable_account">停用</button>
+            </form>
+            {% else %}
+            <form method="post" action="{{ url_for('meeting_team_account', credential_id=acct.id) }}" style="display:inline;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="team_id" value="{{ team.id }}">
+              <input type="hidden" name="credential_id" value="{{ acct.id }}">
+              <button class="btn btn-xs btn-outline" type="submit" name="operation" value="enable_account">启用</button>
+            </form>
+            {% endif %}
+          </div>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="hint" style="margin-top:10px;">该团队尚未绑定腾讯会议账号，请点击上方「一键扫码授权腾讯会议」。</p>
+    {% endif %}
+  </section>
+
+  <form method="post" class="section-box" style="margin-top:16px;" data-admin-submit-once>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="team_id" value="{{ team.id }}">
+    {% if selected_cred_id %}<input type="hidden" name="credential_id" value="{{ selected_cred_id }}">{% endif %}
+    <fieldset>
+      <legend>成员预约与账号权限{% if personal_meeting and personal_meeting.account_label %}（当前账号：{{ personal_meeting.account_label }}）{% endif %}</legend>
+      <p class="hint">预约功能和具体账号分别授权，两个权限都生效后才能预约。</p>
+      {% if members %}
+      <label>查找可授权成员<input type="search" class="form-control" data-filter-team-members placeholder="姓名或账号"></label>
+      <p class="hint" data-team-member-count role="status"></p>
+      {% endif %}
+      <div class="bulk-check-list">
+      {% for member in members %}
+        <label data-team-member="{{ member.display_name or member.username }} {{ member.username }}"><input type="checkbox" name="user_ids" value="{{ member.id }}">
+        {{ member.display_name or member.username }} · {{ '账号已授权' if member.id in granted else '账号未授权' }} · {{ '允许预约' if member.id in bookable else '预约未开启' }}</label>
+      {% else %}<p>暂无可授权成员。</p>{% endfor %}
+      </div>
+    </fieldset>
+    {% if members %}
+    <button class="btn btn-sm" type="submit" name="operation" value="enable_booking">授予预约功能</button>
+    {% if can_grant %}<button class="btn btn-sm" type="submit" name="operation" value="grant">授权使用当前账号</button>{% endif %}
+    <label><input type="checkbox" name="confirm_revoke" value="yes">确认撤销所选成员的相应权限</label>
+    <button class="btn btn-sm btn-outline" type="submit" name="operation" value="disable_booking">撤销预约功能</button>
+    {% if can_grant %}<button class="btn btn-sm btn-outline" type="submit" name="operation" value="revoke">撤销账号使用</button>{% endif %}
+    {% endif %}
+  </form>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='admin-workspace.js') }}" defer></script>
+<script src="{{ url_for('static', filename='personal-bindings.js', v=4) }}"></script>
+<script>window.PersonalBindings.initPersonalMeetingWidget('team-meeting', {api: '/api/onboarding/team/meeting', teamId: {{ team.id|tojson }}, credentialId: {{ selected_cred_id|tojson }}});</script>
+{% endblock %}

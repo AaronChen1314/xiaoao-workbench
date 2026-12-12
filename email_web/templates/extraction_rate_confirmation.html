@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}确认开启提取限额{% endblock %}
+{% block content %}
+<div class="glass-panel admin-panel">
+  <h2>确认开启提取限额</h2>
+  <p>用户：<strong>{{ target.display_name or target.username }}</strong>{% if target.display_name %}（{{ target.username }}）{% endif %}</p>
+  <p>{{ extraction_policy }}</p>
+  <p class="hint">账号或浏览器任一达到上限，就会拦截下一次提取。</p>
+  <form method="post" action="{{ url_for('admin_extraction_access') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="user_id" value="{{ target.id }}">
+    <input type="hidden" name="mode" value="enable_rate_limit">
+    <input type="hidden" name="review_token" value="{{ token }}">
+    <p><label><input type="checkbox" name="confirm" value="yes" required> 我已核对用户和限额规则，确认开启。</label></p>
+    <button type="submit" class="btn">确认开启</button>
+    <a class="btn btn-outline" href="{{ url_for('module_member_detail', user_id=target.id) }}">取消</a>
+  </form>
+</div>
+{% endblock %}

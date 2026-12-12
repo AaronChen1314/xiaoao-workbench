@@ -1,0 +1,474 @@
+{% extends 'base.html' %}
+{% block title %}成员与团队 · 小奥工作台{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css',v=10) }}">{% endblock %}
+{% block content %}
+{% set member_context = dict(members_back=1, members_q=search, members_team=team, members_status=status, members_role=role, members_page=(request.args.get('page')|int or none)) %}
+<main class="glass-panel module-panel admin-workspace">
+  <div class="module-page-head">
+    <div>
+      <h1>成员与团队</h1>
+      <p class="hint">{% if current_user.is_system_admin %}按团队管理成员账号、权限及可用邮箱。{% else %}{% set my_team = current_user.effective_team %}管理本团队成员的账号与邮箱权限 · 当前团队 <strong>{{ my_team.name if my_team else (current_user.display_name or current_user.username) }}</strong>{% if my_team and my_team.primary_admin %}（主管理员：{{ my_team.primary_admin.display_name or my_team.primary_admin.username }}{% if my_team.backup_admin %} · 备用管理员：{{ my_team.backup_admin.display_name or my_team.backup_admin.username }}{% endif %}）{% endif %}{% endif %}</p>
+    </div>
+    {% if can_manage_members %}
+    <div class="module-page-cta">
+      <a class="btn btn-sm" href="{{ url_for('module_member_new', team=team or none, **member_context) }}" data-open-member-modal data-default-booking="0">＋ 新增成员与授权</a>
+      <a class="btn btn-sm btn-outline" href="{{ url_for('member_import', team=team or none, **member_context) }}">批量导入</a>
+    </div>
+    {% endif %}
+  </div>
+  {% set admin_section = 'members' %}
+  {% set compact_admin_nav = current_user.is_system_admin %}
+  {% include 'admin_section_nav.html' %}
+  <div class="member-toolbar">
+    <nav class="member-status-strip" aria-label="待处理事项">
+      {% if current_user.is_system_admin and pending_team_applications_count %}
+      <a class="status-chip" href="{{ url_for('admin_team_applications') }}">待审核团队 <span>{{ pending_team_applications_count }}</span></a>
+      {% endif %}
+      {% if invite_teams or can_manage_invites %}<a class="status-chip" href="#{{ 'team-invite-card' if can_manage_invites else 'team-settings' }}">团队与邀请码</a>{% endif %}
+      {% if pending_join_requests %}<a class="status-chip" href="#team-join-requests-card">待审核入队 (<span data-join-pending-count>{{ pending_join_requests|length }}</span>)</a>{% endif %}
+      {% if not current_user.is_system_admin or pending_activation_count or status == 'activation' %}
+      <a class="status-chip {{ 'is-active' if status == 'activation' else '' }}" href="{{ url_for('module_members', team=team, status='activation') }}">待设置密码 (<span>{{ pending_activation_count|default(0) }}</span>)</a>
+      {% endif %}
+      {% if not current_user.is_system_admin or no_mail_count or status == 'mail_access' %}
+      <a class="status-chip {{ 'is-active' if status == 'mail_access' else '' }}" href="{{ url_for('module_members', team=team, status='mail_access') }}">无邮箱授权 (<span>{{ no_mail_count|default(0) }}</span>)</a>
+      {% endif %}
+      {% if current_user.is_system_admin %}
+      <a class="status-chip" href="{{ url_for('admin_panel', panel='mail/activity', **member_context) }}">邮件提取异常</a>
+      {% endif %}
+      {% if current_user.is_system_admin and config.get('SYSTEM_STATUS_ENABLED', True) %}<a class="status-chip status-chip-link" href="{{ url_for('system_center.page', view='failures', **member_context) }}#system-failures-card">通知失败</a>{% endif %}
+    </nav>
+    <div class="member-tool-actions">
+      {% if can_manage_members %}
+      <a class="btn btn-xs btn-outline" href="{{ url_for('member_batch_hub', **member_context) }}">批量管理与授权</a>
+      {% if current_user.is_system_admin %}
+      <details class="admin-disclosure member-more-actions">
+        <summary class="btn btn-xs btn-outline">更多操作</summary>
+        <div class="module-actions">
+      {% endif %}
+      {% if current_user.is_system_admin and handoff_available and config.TEAM_HANDOFF_ENABLED %}<a class="btn btn-xs btn-outline" href="{{ url_for('team_handoff') }}">团队交接</a>{% endif %}
+      <a class="btn btn-xs btn-outline" href="{{ url_for('admin_panel', panel='members/teams') }}">团队层级</a>
+      {% if current_user.is_system_admin %}
+          <a class="btn btn-xs btn-outline" href="{{ url_for('register') }}">新增管理员</a>
+        </div>
+      </details>
+      {% endif %}
+      {% endif %}
+    </div>
+  </div>
+  <section class="filter-card" aria-label="成员筛选">
+    <form id="member-filters" data-account="{{ current_user.id }}" method="get" class="memo-filters member-filters"><label>查找成员<input name="q" class="form-control" value="{{ search }}" maxlength="120" placeholder="{{ '姓名、账号、说明或内部备注' if current_user.is_system_admin else '姓名、账号或说明' }}"></label>{% if current_user.is_system_admin %}<label>团队<select name="team" class="form-control"><option value="">全部团队</option>{% for admin in admins %}<option value="{{ admin.id }}" {% if team==admin.id|string %}selected{% endif %}>{{ admin.display_name or admin.username }}{{ '（已停用）' if not admin.is_active else '' }}</option>{% endfor %}</select></label><label>身份<select name="role" class="form-control"><option value="user" {% if role=='user' %}selected{% endif %}>普通成员</option><option value="admin" {% if role=='admin' %}selected{% endif %}>管理员</option><option value="all" {% if role=='all' %}selected{% endif %}>普通成员和管理员</option></select></label>{% endif %}<label>账号状态<select name="status" class="form-control"><option value="all" {% if status=='all' %}selected{% endif %}>全部状态</option><option value="active" {% if status=='active' %}selected{% endif %}>正常</option><option value="inactive" {% if status=='inactive' %}selected{% endif %}>已停用</option><option value="activation" {% if status=='activation' %}selected{% endif %}>待设置密码</option><option value="mail_access" {% if status=='mail_access' %}selected{% endif %}>无邮箱授权</option></select></label><button type="submit" class="btn btn-sm">查找</button>
+      <button type="button" class="btn btn-sm btn-outline" id="save-member-filter">保存常用筛选</button>
+      <button type="button" class="btn btn-sm btn-outline" id="restore-member-filter" hidden>应用常用筛选</button>
+      <p class="hint" id="member-filter-feedback" role="status"></p>
+    </form>
+  </section>
+  <section id="member-list" class="member-table-card" aria-label="成员列表">
+  <form id="member-batch-form" data-endpoint="{{ url_for('bulk_users') }}">
+    <div class="member-batch-bar">
+      {% if current_user.is_admin and can_manage_members %}
+      <a class="btn btn-xs btn-outline" id="member-selected-mail" href="{{ url_for('member_batch_hub', tab='mail', **member_context) }}" hidden>为已选成员授权邮箱</a>
+      <a class="btn btn-xs btn-outline" id="member-selected-meetings" href="{{ url_for('member_batch_hub', tab='meetings', **member_context) }}" hidden>为已选成员设置会议权限</a>
+      {% endif %}
+      <div class="module-actions">{% if can_manage_members %}<button type="button" id="member-select-page" class="btn btn-xs btn-outline">选择本页普通成员</button><button type="button" id="member-clear-page" class="btn btn-xs btn-outline">清空选择</button><span id="member-selected" class="member-selected-count" aria-live="polite">已选0人</span>{% else %}<span class="hint">只读成员名录</span>{% endif %}</div>
+      <div class="member-total-count">共 {{ pagination.total }} 人</div>
+    </div>
+    <div class="table-wrap"><table class="admin-table member-clean-table"><thead><tr><th class="col-check">选择</th><th class="col-name">姓名 / 账号</th><th class="col-team">所属团队</th><th class="col-role">身份</th><th class="col-state">状态</th><th class="col-perms">已获权限</th><th class="col-mails">可使用邮箱</th><th class="col-note">说明</th>{% if current_user.is_system_admin %}<th class="col-admin-note">系统内部备注</th>{% endif %}<th class="col-ops">操作</th></tr></thead><tbody>{% for user in users %}{% set mailboxes = user_mailboxes.get(user.id, []) %}{% set formula_quota = user.formula_daily_limit if user.formula_daily_limit is not none else default_formula_limit %}<tr id="member-{{ user.id }}" data-member-row="{{ user.id }}"><td class="col-check" data-label="选择">{% if can_manage_members and user.role=='user' %}<input type="checkbox" name="member_ids" value="{{ user.id }}" aria-label="选择 {{ user.display_name or user.username }}">{% else %}<span class="role-tag">{{ '只读' if not can_manage_members else '高级' }}</span>{% endif %}</td><td class="col-name" data-label="姓名 / 账号"><strong class="member-name">{{ user.display_name or user.username }}</strong><div class="member-account">{{ user.username }}</div></td><td class="col-team" data-label="所属团队">{{ user.effective_team_label }}</td><td class="col-role" data-label="身份"><span class="role-tag {{ 'is-admin' if user.is_admin else '' }}">{{ '备用管理员' if user.id in (backup_admin_ids or ()) else ('管理员' if user.is_admin else '普通成员') }}</span></td><td class="col-state" data-label="状态" data-member-state><span class="status-pill {{ 'is-active' if user.is_active else 'is-inactive' }}">{{ '正常' if user.is_active else '已停用' }}</span></td><td class="col-perms" data-label="已获权限"><div class="perm-badges">
+      {% if user.is_admin %}
+        <span class="perm-badge is-on">会议：管理员默认允许</span>
+        <span class="perm-badge is-on">公式识别：每日 {{ formula_quota }} 张</span>
+        <span class="perm-badge {{ 'is-on' if user.id in qq_bound_ids else 'is-off' }}">QQ 助手：{{ '已绑定' if user.id in qq_bound_ids else '未绑定' }}</span>
+      {% else %}
+        <span class="perm-badge {{ 'is-on' if user.meeting_access and user.meeting_access.enabled else 'is-off' }}">会议：{{ '允许预约' if user.meeting_access and user.meeting_access.enabled else '未开启' }}</span>
+        <span class="perm-badge is-on">公式识别：每日 {{ formula_quota }} 张</span>
+        <span class="perm-badge {{ 'is-on' if user.id in qq_bound_ids else 'is-off' }}">QQ 助手：{{ '已绑定' if user.id in qq_bound_ids else '未绑定' }}</span>
+        <span class="perm-badge {{ 'is-warn' if user.chatgpt_single_email else 'is-on' }}">提取保护：{{ '仅限 1 个常用邮箱' if user.chatgpt_single_email else '正常使用' }}</span>
+      {% endif %}
+    </div></td><td class="col-mails" data-label="可使用邮箱"><div class="mailbox-list">
+      {% for email in mailboxes %}
+        <span class="mailbox-chip"><b>{{ email.display_name }}</b><small>{{ email.email_address }}</small></span>
+      {% else %}
+        <span class="hint">{{ '按管理员范围查看' if user.is_admin else '暂无授权邮箱' }}</span>
+      {% endfor %}
+    </div></td><td class="col-note" data-label="说明" data-member-note>{{ user.note or '—' }}</td>{% if current_user.is_system_admin %}<td class="col-admin-note" data-label="系统内部备注">{{ user.admin_note or '—' }}</td>{% endif %}<td class="col-ops" data-label="操作">{% if can_manage_members %}<a class="member-detail-link" href="{{ url_for('module_member_detail', user_id=user.id, q=search, team=team, status=status, role=role, page=request.args.get('page', 1)) }}">详细管理</a>
+    {% if user.role == 'user' %}
+    <details class="member-quick-actions">
+      <summary>快捷操作</summary>
+      <label>备注<input data-quick-note class="form-control" maxlength="255" value="{{ user.note or '' }}"></label>
+      <button type="button" class="btn btn-xs btn-outline" data-member-quick="note">保存备注</button>
+      <button type="button" class="btn btn-xs btn-outline" data-member-toggle data-member-quick="{{ 'disable' if user.is_active else 'enable' }}">{{ '停用账号' if user.is_active else '启用账号' }}</button>
+      <a href="{{ url_for('member_batch_hub', user_id=user.id, members_anchor=user.id, **member_context) }}">调整权限</a>
+      {% if invite_team and user.effective_team == invite_team and can_manage_members %}
+      <button type="button" class="btn btn-xs btn-outline" data-remove-member="{{ url_for('remove_member_from_team', user_id=user.id) }}" data-team-id="{{ invite_team.id }}">移出团队</button>
+      {% endif %}
+      {% if current_user.is_system_admin %}<button type="button" class="btn btn-xs btn-danger" data-delete-account="{{ user.id }}">删除账号</button>{% endif %}
+    </details>
+    {% endif %}{% else %}<span class="hint">只读</span>{% endif %}
+  </td></tr>{% else %}<tr><td colspan="{{ 10 if current_user.is_system_admin else 9 }}">没有符合条件的成员，可调整筛选或新增成员。</td></tr>{% endfor %}</tbody></table></div>
+    {% if can_manage_members %}<div class="module-actions"><label>批量操作<select id="member-operation" class="form-control"><option value="disable">停用账号</option><option value="enable">启用账号</option><option value="note">统一修改说明</option></select></label><label id="member-note-wrap" hidden>新说明<input id="member-note" class="form-control" maxlength="255" placeholder="留空表示清空说明"></label><button type="submit" class="btn btn-sm">预览变更</button>{% if current_user.is_system_admin %}<button type="button" class="btn btn-sm btn-danger" data-delete-account="">删除所选账号</button>{% endif %}<span class="hint">仅作用于本页已选成员，保存前会先预览确认。</span></div><p id="member-batch-result" role="status" aria-live="polite"></p>{% endif %}
+  </form>
+  <nav class="module-actions member-pagination" aria-label="成员分页"><span>共{{ pagination.total }}人，每页50人</span>{% if pagination.has_prev %}<a class="btn btn-sm btn-outline" href="{{ url_for('module_members',q=search,team=team,role=role,status=status,page=pagination.prev_num) }}">上一页</a>{% endif %}{% if pagination.has_next %}<a class="btn btn-sm btn-outline" href="{{ url_for('module_members',q=search,team=team,role=role,status=status,page=pagination.next_num) }}">下一页</a>{% endif %}</nav>
+  </section>
+  {% if current_user.is_system_admin and (invite_teams or can_manage_invites) %}
+  <details class="filter-card admin-disclosure member-team-settings" id="team-settings">
+    <summary>团队设置与邀请码{% if invite_team %}<span class="hint"> · {{ invite_team.name }}</span>{% endif %}</summary>
+  {% endif %}
+  {% if invite_teams %}
+  <section class="filter-card" aria-label="团队列表">
+    <h2>团队</h2>
+    {% for listed_team in invite_teams %}
+    <div class="module-actions">
+      <strong>{{ listed_team.name }}</strong>
+      {% if invite_team and listed_team.id == invite_team.id %}<span>当前团队</span>{% endif %}
+      <form method="post" action="{{ url_for('switch_meeting_team') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="team_id" value="{{ listed_team.id }}">
+        <input type="hidden" name="after" value="members">
+        <button type="submit" class="btn btn-xs btn-outline">选择团队</button>
+      </form>
+      {% if current_user.is_system_admin or listed_team.primary_admin_id == current_user.id %}
+      <form method="post" action="{{ url_for('archive_team', team_id=listed_team.id) }}" onsubmit="return confirm('删除这个团队？成员账号及历史记录会保留。')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="confirmed" value="yes">
+        <button type="submit" class="btn btn-xs btn-danger">删除团队</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endif %}
+  {% if can_manage_invites %}
+  <section class="filter-card" id="team-invite-card" aria-label="团队邀请码" style="margin-bottom:12px;">
+    <div style="display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;">
+      <div>
+        <strong>团队邀请码管理</strong>
+        <p class="hint" style="margin:4px 0 0;">{% if invite_team %}{{ invite_team.name }} · {% endif %}为新成员设置加入方式和初始权限。全权成员包含创建邀请码时可授权的本团队邮箱。</p>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;">人数上限
+          <input type="number" id="invite-max-uses" class="form-control" min="1" max="10000" value="50" style="width:82px;padding:4px 8px;">
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;cursor:pointer;">
+          <input type="checkbox" id="invite-unlimited"> 不限人数
+        </label>
+        <select id="invite-days" class="form-control" style="width:auto;padding:4px 8px;">
+          <option value="7">7 天有效</option>
+          <option value="30" selected>30 天有效</option>
+          <option value="90">90 天有效</option>
+          <option value="0">长期有效</option>
+        </select>
+        <label>备注<input id="invite-label" class="form-control" maxlength="60"></label>
+        <label>权限预设<select id="invite-preset" class="form-control">
+          {% for key, preset in permission_presets.items() %}<option value="{{ key }}" {% if key == 'basic' %}selected{% endif %}>{{ preset.label }}</option>{% endfor %}
+        </select></label>
+        <label>加入方式<select id="invite-approval" class="form-control"><option value="direct">直接加入</option><option value="review">管理员审核</option></select></label>
+        <button type="button" class="btn btn-xs" id="create-team-invite-btn">生成邀请码</button>
+        <button type="button" class="btn btn-xs btn-outline" id="reset-team-invite-btn" title="立即作废旧邀请码并签发新码，不影响已加入成员">一键重置邀请码</button>
+      </div>
+    </div>
+    <p id="team-invite-result" class="hint" role="status" hidden style="margin:8px 0 0;font-weight:600;"></p>
+    {% if team_invites %}
+    <div class="tag-list" id="team-invite-list" style="margin-top:10px;display:flex;flex-wrap:wrap;gap:8px;">
+      {% for inv in team_invites %}
+      <span class="tag" data-invite-id="{{ inv.id }}" style="display:inline-flex;align-items:center;gap:6px;">
+        <strong>{{ inv.label }}</strong> <code>{{ inv.raw_code or inv.code_preview }}</code>
+        <span>邮箱 {{ inv.permissions_payload.email_ids|length }} 个</span>
+        <span>{{ {'active':'已启用','disabled':'已停用','exhausted':'已用完','expired':'已过期'}.get(inv.status) }} · 已用 {{ inv.used_count }}/{{ inv.max_uses if inv.max_uses is not none else '不限' }}</span>
+        {% if inv.raw_code %}<button type="button" class="btn-link" data-copy-invite="{{ inv.raw_code }}">复制邀请码</button>{% endif %}
+        {% if inv.join_url %}<button type="button" class="btn-link" data-copy-invite="{{ inv.join_url }}">复制加入链接</button>{% endif %}
+        {% if inv.status in ['active', 'disabled'] %}<button type="button" class="btn-link" data-invite-action="{{ 'enable' if inv.status == 'disabled' else 'disable' }}">{{ '启用' if inv.status == 'disabled' else '停用' }}</button>{% endif %}
+        <button type="button" class="btn-link" data-invite-action="delete">删除</button>
+      </span>
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+  {% endif %}
+  {% if current_user.is_system_admin and (invite_teams or can_manage_invites) %}
+  </details>
+  {% endif %}
+
+  {% if can_manage_invites and can_manage_members and pending_join_requests %}
+  <section class="filter-card" id="team-join-requests-card" aria-label="待审核入队申请" style="margin-bottom:12px;border-left:4px solid #086ad4;">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+      <strong>待审核入队申请（<span data-join-pending-count>{{ pending_join_requests|length }}</span>）</strong>
+      <span class="hint">选定权限后，先预览实际授权范围。</span>
+    </div>
+    <div style="display:grid;gap:12px;">
+      {% for req in pending_join_requests %}
+      <article class="join-request-card" data-req-id="{{ req.id }}" data-requested="{{ req.permissions_payload|tojson|forceescape }}" style="padding:12px;border:1px solid var(--site-border, #d8e0ef);border-radius:10px;background:var(--site-panel, #fff);">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+          <div>
+            <strong>{{ req.user.display_name or req.user.username }}</strong>
+            <span class="hint">（账号：{{ req.user.username }}{% if req.applicant_note %} · 备注：{{ req.applicant_note }}{% endif %}）</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
+            <span class="hint">{{ req.invite_label }} · {{ req.permission_summary.summary_text }}</span>
+            {% if req.invite_revoked %}<span class="tag">原邀请码已重置或停用</span>{% endif %}
+          </div>
+        </div>
+        <fieldset class="jr-fields" style="border:0;padding:0;margin:0 0 10px;">
+        <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:8px;font-size:13px;">
+          <label>授权模板 <select class="form-control jr-preset"><option value="">按申请调整</option>{% for key, preset in review_presets.items() %}<option value="{{ key }}">{{ preset.label }}</option>{% endfor %}</select></label>
+          <label><input type="checkbox" class="jr-meeting" {% if 'meeting.book.use' in req.permissions_payload.permissions %}checked{% endif %}> 允许腾讯会议预约</label>
+          <label>公式日额度 <input type="number" class="form-control jr-quota" min="0" max="{{ 200 if current_user.is_system_admin else 30 }}" value="{{ [req.permissions_payload.formula_daily_limit, 200 if current_user.is_system_admin else 30]|min }}" style="width:72px;display:inline-block;padding:2px 6px;"></label>
+        </div>
+        {% if review_mailboxes %}
+        <div style="margin-bottom:10px;">
+          <span class="hint" style="display:block;margin-bottom:4px;">勾选可访问的团队邮箱：</span>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            {% for em in review_mailboxes %}
+            <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" class="jr-email" value="{{ em.id }}"> {{ em.display_name }}（{{ em.email_address }}）</label>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+        </fieldset>
+        <p class="jr-preview hint" id="join-preview-{{ req.id }}" hidden></p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+          <button type="button" class="btn btn-xs jr-approve-btn" aria-describedby="join-preview-{{ req.id }}">预览授权</button>
+          <input type="text" class="form-control jr-reject-reason" aria-label="驳回原因" placeholder="驳回原因（选填）" maxlength="255" style="width:220px;padding:4px 8px;">
+          <button type="button" class="btn btn-xs btn-outline jr-reject-btn">驳回</button>
+        </div>
+        <p class="hint jr-msg" role="status" hidden style="margin:6px 0 0;"></p>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
+</main>
+<dialog id="member-preview" class="member-preview" aria-labelledby="member-preview-title"><h2 id="member-preview-title">确认成员变更</h2><p class="hint">核对姓名、账号和变更；无法管理的目标会单独列出，不会修改。</p><div id="member-preview-output"></div><p id="member-preview-status" role="status" aria-live="polite"></p><div class="module-actions"><button type="button" id="member-confirm" class="btn btn-sm">确认保存</button><button type="button" id="member-cancel" class="btn btn-sm btn-outline">返回调整</button></div></dialog>
+<dialog id="member-new-dialog" class="member-preview" aria-labelledby="member-new-dialog-title">
+  <div class="section-heading-row" style="margin-bottom:10px">
+    <h2 id="member-new-dialog-title" style="margin:0">新增成员与授权</h2>
+    <button type="button" class="btn btn-xs btn-outline" data-close-member-modal>关闭</button>
+  </div>
+  {% with form_id='member-modal-form', is_modal=true, emails=modal_emails, admins=modal_admins, default_booking=false, default_owner_id=team, values=none %}
+    {% include '_member_new_form.html' %}
+  {% endwith %}
+</dialog>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='admin-workspace.js') }}" defer></script><script src="{{ url_for('static',filename='member-management.js',v=8) }}" defer></script><script src="{{ url_for('static',filename='member-new-modal.js',v=2) }}" defer></script>
+<script>
+(() => {
+  const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  const unlimitedCheck = document.getElementById('invite-unlimited');
+  const maxUsesInput = document.getElementById('invite-max-uses');
+  unlimitedCheck?.addEventListener('change', () => {
+    if (maxUsesInput) maxUsesInput.disabled = unlimitedCheck.checked;
+  });
+  function invitePayload() {
+    const unlimited = Boolean(unlimitedCheck?.checked);
+    const daysVal = Number(document.getElementById('invite-days')?.value ?? 30);
+    return {
+      unlimited,
+      label: document.getElementById('invite-label')?.value,
+      preset_key: document.getElementById('invite-preset')?.value,
+      approval_mode: document.getElementById('invite-approval')?.value,
+      max_uses: unlimited ? null : Number(maxUsesInput?.value || 50),
+      never_expire: daysVal === 0,
+      days: daysVal === 0 ? null : daysVal,
+    };
+  }
+  const inviteStatus = document.getElementById('team-invite-result');
+  function showInviteStatus(message) {
+    inviteStatus.hidden = false;
+    inviteStatus.textContent = message;
+  }
+  const inviteWrites = [...document.querySelectorAll('#create-team-invite-btn, #reset-team-invite-btn, [data-invite-action]')];
+  let savingInvite = false;
+  async function saveInvite(endpoint, payload) {
+    if (savingInvite) return;
+    savingInvite = true;
+    inviteWrites.forEach(button => { button.disabled = true; });
+    showInviteStatus('正在保存邀请码…');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    let saved = false;
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+        body: payload ? JSON.stringify(payload) : undefined,
+        signal: controller.signal,
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.redirected) throw new Error('登录已过期，请重新登录后核对邀请码。');
+      if (!response.ok || !data.ok) throw new Error(data.error || '保存失败，请核对团队及邀请码状态。');
+      saved = true;
+      history.replaceState(history.state, '', '#team-invite-card');
+      location.reload();
+    } catch (error) {
+      showInviteStatus(error.name === 'AbortError' || error instanceof TypeError
+        ? '保存结果尚未确认，请刷新邀请码列表核对后再试。' : error.message);
+    } finally {
+      clearTimeout(timer);
+      if (!saved) {
+        savingInvite = false;
+        inviteWrites.forEach(button => { button.disabled = false; });
+      }
+    }
+  }
+  document.getElementById('create-team-invite-btn')?.addEventListener('click', () => {
+    void saveInvite('/api/team-invites/create', invitePayload());
+  });
+  document.getElementById('reset-team-invite-btn')?.addEventListener('click', () => {
+    if (confirm('确定一键重置团队邀请码吗？未使用的旧邀请码将失效，已加入成员的权限会保留。')) {
+      void saveInvite('/api/team-invites/reset', invitePayload());
+    }
+  });
+  document.querySelectorAll('[data-copy-invite]').forEach(button => {
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copyInvite);
+        showInviteStatus('已复制。');
+      } catch {
+        showInviteStatus('复制失败，请选中邀请码手动复制。');
+      }
+    });
+  });
+  document.querySelectorAll('[data-invite-action]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const action = btn.dataset.inviteAction;
+      if (action === 'delete' && !confirm('删除这个邀请码？已加入的成员会保留。')) return;
+      const id = btn.closest('[data-invite-id]').dataset.inviteId;
+      void saveInvite('/api/team-invites/' + id + '/' + action);
+    });
+  });
+
+  async function runMemberAction(button, endpoint, body, json) {
+    const output = document.getElementById('member-batch-result');
+    button.disabled = true;
+    try {
+      const headers = {'X-CSRFToken': csrf};
+      if (json) headers['Content-Type'] = 'application/json';
+      const response = await fetch(endpoint, {method: 'POST', headers, body});
+      if (response.ok) location.reload();
+      else output.textContent = (await response.json().catch(() => ({}))).error || '操作失败，请核对权限与账号状态。';
+    } catch {
+      output.textContent = '请求结果未确认，请刷新列表核对。';
+    } finally {
+      button.disabled = false;
+    }
+  }
+  document.querySelectorAll('[data-remove-member]').forEach(button => {
+    button.addEventListener('click', () => {
+      if (!confirm('从这个团队移除成员？登录账号和历史会议记录会保留。')) return;
+      const form = new URLSearchParams({team_id: button.dataset.teamId, confirmed: 'yes'});
+      void runMemberAction(button, button.dataset.removeMember, form, false);
+    });
+  });
+  document.querySelectorAll('[data-delete-account]').forEach(button => {
+    button.addEventListener('click', () => {
+      const selected = [...document.querySelectorAll('#member-batch-form input[name=member_ids]:checked')];
+      const ids = button.dataset.deleteAccount ? [button.dataset.deleteAccount] : selected.map(input => input.value);
+      if (!ids.length) {
+        document.getElementById('member-batch-result').textContent = '请先选择要删除的账号。';
+        return;
+      }
+      if (!confirm('永久删除所选 ' + ids.length + ' 个登录账号及关联数据？此操作无法撤销。')) return;
+      void runMemberAction(button, {{ url_for('delete_member_accounts')|tojson }}, JSON.stringify({user_ids: ids, confirmed: true}), true);
+    });
+  });
+
+  const reviewPresets = {{ review_presets|default({})|tojson }};
+  document.querySelectorAll('.join-request-card').forEach(card => {
+    const requested = JSON.parse(card.dataset.requested);
+    const preset = card.querySelector('.jr-preset');
+    const meeting = card.querySelector('.jr-meeting');
+    const quota = card.querySelector('.jr-quota');
+    const fields = card.querySelector('.jr-fields');
+    const preview = card.querySelector('.jr-preview');
+    const approve = card.querySelector('.jr-approve-btn');
+    const reject = card.querySelector('.jr-reject-btn');
+    const reason = card.querySelector('.jr-reject-reason');
+    const msg = card.querySelector('.jr-msg');
+    let token = '';
+    const invalidatePreview = () => {
+      if (token) msg.hidden = true;
+      token = '';
+      preview.hidden = true;
+      approve.textContent = '预览授权';
+    };
+    fields.addEventListener('input', invalidatePreview);
+    preset.addEventListener('change', () => {
+      const choice = reviewPresets[preset.value] || requested;
+      meeting.checked = choice.permissions.includes('meeting.book.use');
+      quota.value = Math.min(Number(quota.max), choice.formula_daily_limit);
+    });
+
+    async function submit(payload) {
+      fields.disabled = approve.disabled = reject.disabled = reason.disabled = true;
+      msg.hidden = false;
+      msg.textContent = '正在处理…';
+      let done = false;
+      try {
+        const res = await fetch('/api/team-join-requests/' + card.dataset.reqId + '/review', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(12000),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.ok || res.redirected) {
+          if (res.status === 409) invalidatePreview();
+          throw new Error(res.redirected || res.status === 401 ? '登录已过期，请重新登录后再审核。' :
+            data?.error || data?.message || '审核未确认，请核对申请状态后重试。');
+        }
+        if (payload.action === 'preview') {
+          token = data.review_token;
+          const {formula_daily_limit, mailboxes, details} = data.summary;
+          preview.textContent = '将授予：' + (details.map(item => item.label).join('、') || '基础成员身份') +
+            '。邮箱：' + (mailboxes.join('、') || '未分配') + '。每日公式额度：' + formula_daily_limit + ' 张。';
+          preview.hidden = false;
+          approve.textContent = '确认通过并授权';
+          msg.textContent = '请核对授权后确认。';
+          return;
+        }
+        done = true;
+        if (payload.action === 'reject') invalidatePreview();
+        msg.hidden = false;
+        msg.textContent = data.message + (data.summary ? ' ' + data.summary.summary_text : '');
+        document.querySelectorAll('[data-join-pending-count]').forEach(count => {
+          count.textContent = Math.max(0, Number(count.textContent) - 1);
+        });
+      } catch (error) {
+        msg.hidden = false;
+        msg.textContent = error.name === 'TypeError' || error.name === 'TimeoutError'
+          ? '网络连接中断，选择已保留。可重试或刷新核对审核结果。' : error.message;
+      } finally {
+        fields.disabled = approve.disabled = reject.disabled = reason.disabled = done;
+      }
+    }
+
+    approve.addEventListener('click', () => {
+      if (!quota.reportValidity()) return;
+      const base = reviewPresets[preset.value] || requested;
+      const permissions = new Set(base.permissions);
+      const emailIds = Array.from(card.querySelectorAll('.jr-email:checked'), el => Number(el.value));
+      if (!emailIds.length) {
+        permissions.delete('mail.mailbox.view');
+        permissions.delete('mail.code.use');
+      } else if (!permissions.has('mail.mailbox.view')) {
+        permissions.add('mail.mailbox.view');
+        if (!preset.value) permissions.add('mail.code.use');
+      }
+      if (meeting.checked) {
+        permissions.add('meeting.book.use');
+      } else {
+        permissions.delete('meeting.book.use');
+        permissions.delete('meeting.series.use');
+      }
+      void submit({
+        action: token ? 'confirm' : 'preview',
+        review_token: token,
+        permissions: [...permissions],
+        formula_daily_limit: Number(quota.value),
+        email_ids: emailIds,
+      });
+    });
+    reject.addEventListener('click', () => {
+      void submit({action: 'reject', reject_reason: reason.value});
+    });
+  });
+})();
+</script>{% endblock %}

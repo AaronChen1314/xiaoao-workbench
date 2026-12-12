@@ -1,0 +1,31 @@
+<nav class="module-links admin-section-nav" aria-label="管理模块">
+  {% set sections = [
+    ('members', '成员与团队', url_for('module_members'), True),
+    ('mail', '邮件管理', url_for('module_management', module='mail'), current_user.is_admin),
+    ('meetings', '会议管理', url_for('module_management', module='meetings'), current_user.is_admin),
+    ('applications', '团队申请审核' ~ (' (' ~ pending_team_applications_count ~ ')' if pending_team_applications_count else ''), url_for('admin_team_applications'), current_user.is_system_admin),
+    ('formula', '公式识别管理', url_for('formula_management.page'), current_user.is_system_admin),
+    ('resets', '额度重置管理', url_for('ai_hub.admin_resets_page'), current_user.is_system_admin),
+    ('qq', 'QQ 助手管理', url_for('qq_assistant_admin_page'), current_user.is_system_admin),
+    ('audit', '全平台审计', url_for('admin_audit_logs'), current_user.is_system_admin),
+    ('system', '系统状态', url_for('system_center.page') if config.SYSTEM_STATUS_ENABLED else url_for('admin_panel', panel='operations/alerts'), current_user.is_system_admin)
+  ] %}
+  {% macro section_link(key, label, destination) %}
+    <a class="btn btn-sm btn-outline" href="{{ destination }}"{% if admin_section == key %} aria-current="page"{% endif %}>{{ label }}</a>
+  {% endmacro %}
+  {% for key, label, destination, visible in sections if visible %}
+    {% if not compact_admin_nav or key in ['members', 'mail', 'meetings'] %}
+      {{ section_link(key, label, destination) }}
+    {% endif %}
+  {% endfor %}
+  {% if compact_admin_nav %}
+    <details class="admin-disclosure admin-more-modules">
+      <summary class="btn btn-sm btn-outline">更多模块</summary>
+      <div class="module-actions">
+        {% for key, label, destination, visible in sections if visible and key not in ['members', 'mail', 'meetings'] %}
+          {{ section_link(key, label, destination) }}
+        {% endfor %}
+      </div>
+    </details>
+  {% endif %}
+</nav>

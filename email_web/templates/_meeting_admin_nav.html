@@ -1,0 +1,12 @@
+<nav class="module-links admin-subnav" aria-label="会议管理功能">
+  {% if current_user.is_admin and config.MODULE_MANAGEMENT_ENABLED %}
+  <a class="btn btn-sm btn-outline" href="{{ url_for('module_management', module='meetings') }}"{% if meeting_section == 'permissions' %} aria-current="page"{% endif %}>预约权限</a>
+  {% endif %}
+  <a class="btn btn-sm btn-outline" href="{{ url_for('meeting_overview') }}"{% if meeting_section == 'records' %} aria-current="page"{% endif %}>会议总览与记录</a>
+  {% if show_team_account %}
+  <a class="btn btn-sm btn-outline" href="{{ url_for('meeting_team_account') }}"{% if meeting_section == 'account' %} aria-current="page"{% endif %}>团队账号</a>
+  {% endif %}
+  {% if current_user.is_admin %}
+  <a class="btn btn-sm btn-outline" href="{{ url_for('admin_meeting_notifications') }}"{% if meeting_section == 'notifications' %} aria-current="page"{% endif %}>会议通知</a>
+  {% endif %}
+</nav>

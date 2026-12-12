@@ -1,0 +1,118 @@
+{% extends 'base.html' %}
+{% block title %}会议总览与记录 · 小奥工作台{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css', v=10) }}">{% endblock %}
+{% block content %}
+<div class="glass-panel dashboard-panel meeting-wide meeting-admin-overview admin-workspace"><h1>会议总览与记录</h1>{% if team %}<div class="hint">{{ team.name }}</div>{% endif %}
+{% if current_user.is_admin and config.MODULE_MANAGEMENT_ENABLED %}{% set admin_section = 'meetings' %}{% set compact_admin_nav = current_user.is_system_admin %}{% include 'admin_section_nav.html' %}{% endif %}
+{% if current_user.is_admin or can_bind %}{% set meeting_section = 'records' %}{% set show_team_account = can_bind %}{% include '_meeting_admin_nav.html' %}{% endif %}
+{% if meeting_issue and not legacy_archive %}<p role="status">{{ meeting_issue[1] }}</p>{% endif %}
+
+<div class="stats-grid meeting-admin-summary" aria-label="筛选结果统计">
+  {% for label, value in [('会议总数', total), ('待开始', upcoming_count), ('进行中', in_progress_count)] %}
+  <div class="stat-card"><strong>{{ value }}</strong><span>{{ label }}</span></div>
+  {% endfor %}
+</div>
+<details class="admin-disclosure admin-record-filters"{% if filters.keys()|reject('equalto', 'scope')|list %} open{% endif %}>
+<summary>筛选会议</summary>
+<form method="get" class="form-row meeting-admin-filters">{% if filters.get('scope') %}<input type="hidden" name="scope" value="{{ filters.scope }}">{% endif %}
+{% if (team_credentials or credential) and not legacy_archive %}<label>授权账号<select name="credential_id" class="form-control">
+<option value="">全部团队账号</option>{% for cred_opt in (team_credentials or [credential]) %}<option value="{{ cred_opt.id }}" {% if filters.get('credential_id') == cred_opt.id|string %}selected{% endif %}>{{ cred_opt.account_label or cred_opt.scope_type ~ ' #' ~ cred_opt.id }}{% if not cred_opt.is_enabled %}（已停用）{% endif %}</option>{% endfor %}</select></label>{% endif %}
+{% if can_manage %}<label>所属管理员<select name="admin_id" class="form-control"><option value="">全部可见团队</option>{% for admin in admins %}<option value="{{ admin.id }}" {% if request.args.get('admin_id')==admin.id|string %}selected{% endif %}>{{ team_names.get(admin.id) or admin.display_name or admin.username }}</option>{% endfor %}</select></label>{% endif %}<label>创建者编号<input name="user_id" inputmode="numeric" class="form-control" value="{{ request.args.get('user_id','') }}"></label><label>类型<select name="kind" class="form-control"><option value="">全部类型</option><option value="scheduled" {% if request.args.get('kind')=='scheduled' %}selected{% endif %}>单次会议</option>{% if request.args.get("kind")=="series" %}<option value="series" selected>历史周期场次</option>{% endif %}<option value="instant" {% if request.args.get('kind')=='instant' %}selected{% endif %}>立即会议</option></select></label><label>状态<select name="status" class="form-control"><option value="">全部</option>{% for value,label in [('confirmed','已确认'),('pending','等待创建'),('remote_unknown','远端待核实'),('cancel_failed','取消待核实'),('update_failed','修改待处理'),('cancelled','已取消'),('failed','创建失败')] %}<option value="{{ value }}" {% if request.args.get('status')==value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label><label>预约日期起<input type="date" name="from" class="form-control" value="{{ request.args.get('from','') }}"></label><label>预约日期止<input type="date" name="to" class="form-control" value="{{ request.args.get('to','') }}"></label><div class="module-actions"><button class="btn btn-sm">应用筛选</button><a class="btn btn-sm btn-outline" href="{{ url_for('meeting_overview', scope=filters.get('scope')) }}">清除筛选</a></div></form>
+</details>
+<div class="module-actions admin-record-utilities"><a class="btn btn-sm btn-outline" href="{{ url_for('meeting_export', **filters) }}">导出筛选结果 CSV</a> <a class="btn btn-sm btn-outline" href="{{ url_for('meeting_page') }}">返回预约</a>
+{% if legacy_archive %}<a href="{{ url_for('meeting_overview', scope='mine') }}">查看当前我的会议</a>
+{% else %}<a href="{{ url_for('meeting_overview', scope='legacy_mine') }}">我的旧版会议归档</a>{% endif %}</div>
+{% if legacy_archive %}<p class="hint">此处显示迁移前未关联团队账号的个人记录，仅供查阅。</p>{% endif %}
+{% if can_manage and total and not legacy_archive %}
+<details class="section-box meeting-admin-details">
+  <summary>统计明细与会议动态</summary>
+  <p>预约人 {{ stats.totals.users }} · 预约分钟 {{ stats.totals.duration_minutes }} · QQ 通知已发送 {{ qq_sent }}</p>
+  {% if recent_updates %}<h3>最近修改</h3><ul>
+  {% for change, title in recent_updates %}<li>{{ title }} · {{ change.created_at|bj_time }}</li>{% endfor %}
+  </ul>{% endif %}
+</details>
+{% endif %}
+{% if filters.get('scope') == 'mine' and personal_clear %}
+<form method="post" id="clear-meeting-history-form" action="{{ url_for('clear_meeting_history') }}" onsubmit="return confirm('从个人视图清除已结束的会议？')">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <input type="hidden" name="source" value="history">
+  <button type="submit" class="btn btn-xs btn-outline">清除个人视图中的历史</button>
+</form>
+{% endif %}
+<section aria-labelledby="meeting-records">
+<h3 id="meeting-records">预约记录</h3>
+<p id="result" role="status"></p>
+{% if current_user.is_system_admin and not legacy_archive %}<div style="display:flex;gap:8px;align-items:center;margin:10px 0;flex-wrap:wrap"><button type="button" class="btn btn-sm btn-danger" id="bulk-cancel">批量取消所选会议</button></div>{% if current_user.is_system_admin %}<details class="meeting-admin-details"><summary>历史记录维护</summary><p><button type="button" class="btn btn-sm btn-danger" id="clear-history">清除全站历史会议</button></p></details>{% endif %}{% endif %}<div class="meeting-admin-table" tabindex="0" role="region" aria-label="预约记录表格"><table class="table"><thead><tr><th class="record-select-heading">{% if current_user.is_system_admin and not legacy_archive %}<label><input type="checkbox" id="select-all" aria-label="全选"><span>全选本页可取消会议</span></label>{% endif %}</th><th>编号 / 预约人</th><th>主题</th><th>北京时间</th><th>会议号 / 状态</th><th>操作</th></tr></thead><tbody>{% for b in bookings %}<tr class="record-row"><td class="record-select">{% if current_user.is_system_admin and not legacy_archive %}<input type="checkbox" class="booking-check" value="{{ b.id }}" {% if b.start_time <= now or b.status not in ['pending','creating','confirmed','cancel_pending','failed'] %}disabled{% endif %}>{% endif %}</td><td class="record-owner">{{ b.id }} / {{ b.user.display_name or b.user.username }}{% if b.hidden_at %}（已归档）{% endif %}</td><td class="record-title"><strong>{{ b.title }}</strong></td><td class="record-time">{{ b.start_time|bj_time('%Y-%m-%d %H:%M') }} 至 {{ b.end_time|bj_time('%Y-%m-%d %H:%M') }}</td><td class="record-state">{{ b.provider_meeting_code or '尚未生成' }} / {{ {'pending':'等待创建','creating':'正在创建','confirmed':'已确认','cancelled':'已取消','remote_unknown':'远端待核实','cancel_failed':'取消待核实','update_failed':'修改待处理','failed':'创建失败','cancel_pending':'等待取消','cancelling':'正在取消','update_pending':'等待修改','updating':'正在修改','reconciling':'正在核实'}.get(b.status,b.status) }}</td><td class="record-actions"><details><summary>详情</summary><p>{{ b.title }} · {{ b.start_time|bj_time('%m-%d %H:%M') }}（北京时间）</p>{% if b.provider_join_url %}<a href="{{ b.provider_join_url }}" target="_blank" rel="noopener">加入会议</a>{% endif %}</details>
+    {% if b.provider_meeting_code %}<button type="button" class="btn btn-xs btn-outline copy-booking" data-copy="{{ b.title }} {{ b.start_time|bj_time('%Y-%m-%d %H:%M') }} 会议号 {{ b.provider_meeting_code }} {{ b.provider_join_url or '' }}">复制会议信息</button>{% endif %}
+    {% if not legacy_archive and (b.user_id == current_user.id or can_manage) and b.start_time > now and b.status in ['pending', 'confirmed'] %}<a href="{{ url_for('meeting_edit_page', booking_id=b.id) }}" class="btn btn-xs btn-outline">编辑</a>{% endif %}
+    {% if not legacy_archive and (b.user_id == current_user.id or can_manage) and b.start_time > now and b.status in ['pending','creating','confirmed','cancel_pending','cancelling'] %}<button class="btn btn-xs cancel-booking" data-id="{{ b.id }}">取消会议</button>{% elif not legacy_archive and b.status in ['remote_unknown','cancel_failed','update_failed'] %}{% if can_manage %}<button class="btn btn-xs verify" data-id="{{ b.id }}">只读核实</button>{% else %}<span>请联系管理员核实</span>{% endif %}<p class="hint">{{ b.error_message or '' }} · 核实 {{ b.verify_attempts }} 次</p>{% endif %}</td></tr>{% else %}<tr><td colspan="6">当前筛选范围内暂无预约。</td></tr>{% endfor %}</tbody></table></div>
+{% if page>1 %}<a href="{{ url_for('meeting_overview', **dict(filters, page=page-1)) }}">上一页</a>{% endif %}{% if page*50<total %}<a href="{{ url_for('meeting_overview', **dict(filters, page=page+1)) }}">下一页</a>{% endif %}
+</section>
+{% if current_user.is_system_admin %}<details class="section-box meeting-admin-details" id="meeting-system-status">
+  <summary>系统状态</summary>
+  <div class="stats-grid" id="system-status-cards"></div>
+  <p class="hint" id="system-status-detail">正在读取…</p>
+</details>
+{% endif %}{% if config.MEETING_EMAIL_NOTIFICATION_ENABLED %}<details class="section-box meeting-admin-details"><summary>邮件投递</summary>{% if health %}<p>发送通道：{{ health.provider }} · 配置：{{ '已配置' if health.configured else '缺少配置' }} · 通知：{{ '启用' if health.enabled else '关闭' }} · 超过一分钟待发送：{{ health.overdue }}</p><p class="hint">{{ health.notice }}。投递待核实不会自动重发，以免重复邮件；SMTP 故障也会记录后台告警。</p><button id="smtp-check" class="btn btn-sm">检查邮件配置</button><p id="mail-check-result" role="status"></p>{% endif %}
+<div style="overflow:auto"><table class="table"><thead><tr><th>会议</th><th>事件</th><th>状态</th><th>尝试</th><th>计划 / 发送（北京时间）</th></tr></thead><tbody>{% for n in mail %}<tr><td>{{ n.booking_id }}</td><td>{{ {'booking_confirmed':'预订成功','booking_cancelled':'取消成功','booking_changed':'会议变更','meeting_reminder':'会前提醒','series_reminder':'周期提醒','booking_failed':'管理员异常告警','mail_delivery_alert':'邮件异常告警'}.get(n.event,n.event) }}</td><td>{{ {'pending':'等待发送','retry':'正在重试','sending':'正在发送','sent':'已发送','failed':'发送失败','delivery_unknown':'投递待核实','superseded':'已失效'}.get(n.status,n.status) }}</td><td>{{ n.attempts }}{% if n.error_code %}<p class="hint">{{ n.error_code }}</p>{% endif %}</td><td>{{ n.scheduled_at|bj_time('%Y-%m-%d %H:%M:%S') }} / {{ n.sent_at|bj_time('%Y-%m-%d %H:%M:%S') if n.sent_at else '未确认' }}</td></tr>{% endfor %}</tbody></table></div></details>{% endif %}</div>
+{% endblock %}
+{% block scripts %}<script>
+const csrf=document.querySelector('meta[name="csrf-token"]').content,result=document.getElementById('result');
+document.querySelectorAll('.verify').forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=await fetch('/admin/meeting/bookings/'+b.dataset.id+'/verify',{method:'POST',headers:{'X-CSRFToken':csrf}}),j=await r.json();result.textContent=j.message||j.error;if(r.ok)location.reload();}catch(e){result.textContent='暂不可用，请稍后刷新。';}finally{b.disabled=false;}});
+ document.querySelectorAll('.cancel-booking').forEach(b=>b.onclick=async()=>{if(!confirm('确定取消这场会议吗？系统管理员操作会同步处理远端会议。'))return;b.disabled=true;try{const r=await fetch('/api/meeting/bookings/'+b.dataset.id+'/cancel',{method:'POST',headers:{'X-CSRFToken':csrf}}),j=await r.json();if(!r.ok)throw new Error(j.error||'取消失败');result.textContent='取消请求已提交';location.reload();}catch(e){result.textContent=e.message;b.disabled=false;}});
+const clearHistory=document.getElementById('clear-history');
+if(clearHistory)clearHistory.onclick=async()=>{
+    clearHistory.disabled=true;
+    try{
+        const previewResponse=await fetch('/admin/meeting/history/clear-preview',{cache:'no-store'});
+        const preview=await previewResponse.json();
+        if(!previewResponse.ok)throw new Error(preview.error||'无法读取待清除数量');
+        if(!preview.candidate_count){result.textContent='当前没有符合条件的历史会议。';return;}
+        if(!confirm('将永久清除全站 '+preview.candidate_count+' 场历史会议及其关联记录（含已归档记录，不受当前筛选限制）。仅处理预约结束时间已过且已确认结束、已取消或已失败的会议。未来预约、进行中、待处理和远端状态待确认的会议全部保留。此操作不可撤销，确定清除吗？'))return;
+        const r=await fetch('/admin/meeting/history/clear',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf},body:JSON.stringify({confirmation_token:preview.confirmation_token})});
+        const j=await r.json();
+        if(!r.ok)throw new Error(j.error||'清除失败');
+        result.textContent=j.message;
+        location.reload();
+    }catch(e){result.textContent=e.message||'清除失败';}
+    finally{clearHistory.disabled=false;}
+};
+const selectAll=document.getElementById('select-all');if(selectAll)selectAll.onchange=()=>document.querySelectorAll('.booking-check:not(:disabled)').forEach(x=>x.checked=selectAll.checked);const bulkCancel=document.getElementById('bulk-cancel');if(bulkCancel)bulkCancel.onclick=async()=>{const ids=[...document.querySelectorAll('.booking-check:checked')].map(x=>Number(x.value));if(!ids.length){result.textContent='请先选择会议';return;}if(!confirm('确定批量取消所选会议吗？'))return;bulkCancel.disabled=true;try{const r=await fetch('/admin/meeting/bookings/bulk-cancel',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':csrf},body:JSON.stringify({booking_ids:ids})}),j=await r.json();if(!r.ok)throw new Error(j.error||'批量取消失败');result.textContent='已提交 '+j.changed.length+' 场，跳过 '+j.skipped.length+' 场';setTimeout(()=>location.reload(),800);}catch(e){result.textContent=e.message;bulkCancel.disabled=false;}};
+const systemDetails = document.getElementById('meeting-system-status');
+if (systemDetails) {
+  let statusAbort = null;
+  async function loadSystemStatusSafe(){
+      statusAbort?.abort();
+      statusAbort = new AbortController();
+      const timer = setTimeout(() => statusAbort?.abort(), 12000);
+      try{
+          const r=await fetch('/admin/meeting-system-status',{cache:'no-store', signal: statusAbort.signal}),j=await r.json();
+          if(!r.ok)throw new Error();
+          const box=document.getElementById('system-status-cards');
+          const items=[['腾讯授权',({'authenticated':'已授权','idle':'未授权','failed':'授权失败'}[j.oauth]||j.oauth)],['数据库',j.database?'正常':'异常'],['任务队列',j.queue_total+' 场'],['Worker',j.worker_seen_at?'最近 '+new Date(j.worker_seen_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}):'暂无心跳'],['最近成功',j.last_success_at?new Date(j.last_success_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}):'暂无']];
+          box.replaceChildren(...items.map(([label,val])=>{const card=document.createElement('div');card.className='stat-card';card.textContent=label+'：'+val;return card;}));
+          document.getElementById('system-status-detail').textContent=j.worker_error?'Worker异常：'+j.worker_error:(j.recent_failures.length?'最近失败：'+j.recent_failures.map(x=>'#'+x.id+' '+(x.error||x.status)).join('、'):'当前无近期失败');
+      }catch(e){if(e.name!=='AbortError')document.getElementById('system-status-detail').textContent='状态暂时无法读取';}
+      finally{clearTimeout(timer);}
+  }
+  function refreshSystemStatus() {
+      if (systemDetails?.open && !document.hidden) loadSystemStatusSafe();
+  }
+  systemDetails.addEventListener('toggle', refreshSystemStatus);
+  document.addEventListener('visibilitychange', refreshSystemStatus);
+  const statusPollTimer = setInterval(refreshSystemStatus, 600000);
+  refreshSystemStatus();
+  window.addEventListener('pagehide', () => { clearInterval(statusPollTimer); statusAbort?.abort(); });
+}
+const mailCheck=document.getElementById('smtp-check');if(mailCheck)mailCheck.onclick=async function(){const output=document.getElementById('mail-check-result');this.disabled=true;try{const r=await fetch('/admin/meeting-mail/health',{method:'POST',headers:{'X-CSRFToken':csrf}}),j=await r.json();output.textContent=['ok','HTTP_CONFIG_READY'].includes(j.smtp)?'配置检查通过（真实发送仍需验证）':'邮件检查未通过：'+j.smtp;}catch(e){output.textContent='连接失败';}finally{this.disabled=false;}};
+</script><script>
+document.querySelectorAll('.copy-booking').forEach(button => button.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(button.dataset.copy);
+    document.getElementById('result').textContent = '会议信息已复制。';
+  } catch {
+    document.getElementById('result').textContent = '复制失败，请打开会议详情后手动复制。';
+  }
+}));
+</script>
+{% endblock %}

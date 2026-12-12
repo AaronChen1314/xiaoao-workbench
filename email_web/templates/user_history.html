@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+{% block title %}{{ target_user.display_name or target_user.username }}的历史记录 · 小奥工作台{% endblock %}
+{% block content %}
+<div class="glass-panel admin-panel history-panel">
+  <div class="admin-heading">
+    <div>
+      <a class="back-link" href="{{ (url_for('module_member_detail',user_id=target_user.id) if config.MODULE_MANAGEMENT_ENABLED and target_user.role == 'user' else url_for('admin',tab='users')) if current_user.is_admin else url_for('account') }}">← 返回</a>
+      <h2>用户历史记录</h2>
+      <p>{{ target_user.display_name or target_user.username }} · {{ target_user.username }}</p>
+    </div>
+    {% if current_user.is_admin %}<a class="btn btn-sm btn-blue" href="{{ url_for('user_history', user_id=target_user.id, start_date=filters.start_date, end_date=filters.end_date, email_id=filters.email_id, action=filters.action, status=filters.status, format='csv') }}">导出当前筛选 CSV</a>{% endif %}
+  </div>
+
+  <div class="section-box">
+    <h3>当前邮箱权限</h3>
+    <div class="tag-list">
+      {% for email in target_user.get_accessible_emails() %}<span class="tag">{{ email.display_name }} · {{ email.email_address }}</span>{% else %}<span class="muted-text">暂无可访问邮箱。</span>{% endfor %}
+    </div>
+  </div>
+
+  <form class="section-box history-filter" method="GET">
+    <h3>筛选记录</h3>
+    <div class="history-filter-grid">
+      <div class="form-group"><label>开始日期</label><input type="date" class="form-control" name="start_date" value="{{ filters.start_date }}"></div>
+      <div class="form-group"><label>结束日期</label><input type="date" class="form-control" name="end_date" value="{{ filters.end_date }}"></div>
+      <div class="form-group"><label>邮箱</label><select class="form-control" name="email_id"><option value="">全部邮箱</option>{% for email in email_options %}<option value="{{ email.id }}" {% if filters.email_id == email.id|string %}selected{% endif %}>{{ email.display_name }}</option>{% endfor %}</select></div>
+      <div class="form-group"><label>操作类型</label><select class="form-control" name="action"><option value="">全部操作</option>{% for action in action_options %}<option value="{{ action }}" {% if filters.action == action %}selected{% endif %}>{{ action }}</option>{% endfor %}</select></div>
+      <div class="form-group"><label>结果</label><select class="form-control" name="status"><option value="">全部结果</option>{% for status in status_options %}<option value="{{ status }}" {% if filters.status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}</select></div>
+      <div class="form-group history-filter-actions"><button class="btn btn-sm" type="submit">应用筛选</button><a class="btn btn-sm btn-muted" href="{{ url_for('user_history', user_id=target_user.id) }}">重置</a></div>
+    </div>
+  </form>
+
+  <div class="overview-grid history-stats">
+    <div class="overview-card"><span>累计取码</span><strong>{{ stats.fetch_total }}</strong></div>
+    <div class="overview-card"><span>成功次数</span><strong>{{ stats.fetch_success }}</strong></div>
+    <div class="overview-card {% if stats.fetch_failure %}warn{% endif %}"><span>失败次数</span><strong>{{ stats.fetch_failure }}</strong></div>
+    <div class="overview-card"><span>成功率</span><strong>{{ stats.success_rate }}%</strong></div>
+    <div class="overview-card"><span>明细期内邮箱</span><strong>{{ stats.visited_email_count }}</strong></div>
+    <div class="overview-card"><span>归档统计操作</span><strong>{{ stats.archived_total }}</strong></div>
+  </div>
+
+  <div class="section-box">
+    <h3>关键时间</h3>
+    <div class="history-time-grid">
+      <div><span>最近访问</span><strong>{{ stats.latest_fetch|bj_time('%Y-%m-%d %H:%M:%S') if stats.latest_fetch else '暂无' }}</strong></div>
+      <div><span>最近成功</span><strong>{{ stats.latest_success|bj_time('%Y-%m-%d %H:%M:%S') if stats.latest_success else '暂无' }}</strong></div>
+      <div><span>最近失败</span><strong>{{ stats.latest_failure|bj_time('%Y-%m-%d %H:%M:%S') if stats.latest_failure else '暂无' }}</strong></div>
+    </div>
+  </div>
+
+  <div class="section-box">
+    <h3>访问趋势</h3>
+    <p class="backup-meta">较早的明细会按系统保留策略汇总为每日统计；选择具体邮箱时，长期汇总因不含邮箱维度而不会计入。</p>
+    <div class="history-trend">
+      {% for day, count in trend %}<div class="trend-row"><span>{{ day }}</span><div class="trend-track"><i style="width:{{ ((count / trend_max) * 100)|round(1) }}%"></i></div><strong>{{ count }}</strong></div>{% else %}<p class="muted-text">当前筛选条件下暂无趋势数据。</p>{% endfor %}
+    </div>
+  </div>
+
+  <div class="section-box">
+    <div class="section-heading-row"><div><h3>操作明细</h3><p class="backup-meta">共 {{ total_rows }} 条近期明细，第 {{ page }} / {{ total_pages }} 页。</p></div></div>
+    <div class="table-wrap"><table class="admin-table history-table"><thead><tr><th>时间</th><th>功能模块</th><th>操作类型</th><th>操作对象</th><th>结果</th><th>说明</th></tr></thead><tbody>
+      {% for log in logs %}<tr><td data-label="时间">{{ log.requested_at|bj_time('%Y-%m-%d %H:%M:%S') }}</td><td data-label="功能模块">{{ audit_module_label(log.module, log.action) }}</td><td data-label="操作类型">{{ audit_action_label(log.action) }}</td><td data-label="操作对象">{{ log.target_object or (log.email_config.display_name if log.email_config else '-') }}</td><td data-label="结果"><span class="badge {% if log.status == 'success' %}badge-admin{% elif log.status in ('info', 'not_found') %}badge-warn{% else %}badge-danger{% endif %}">{{ {'success':'成功','info':'信息','not_found':'未找到','warning':'警告','failed':'失败'}.get(log.status, log.status) }}</span></td><td data-label="说明">{{ log.message or '-' }}</td></tr>{% else %}<tr><td colspan="6">当前筛选条件下暂无明细。</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% if total_pages > 1 %}<div class="pagination">{% if page > 1 %}<a class="btn btn-sm btn-muted" href="{{ url_for('user_history', user_id=target_user.id, page=page-1, per_page=per_page, start_date=filters.start_date, end_date=filters.end_date, email_id=filters.email_id, action=filters.action, status=filters.status) }}">上一页</a>{% endif %}<span>第 {{ page }} / {{ total_pages }} 页</span>{% if page < total_pages %}<a class="btn btn-sm btn-muted" href="{{ url_for('user_history', user_id=target_user.id, page=page+1, per_page=per_page, start_date=filters.start_date, end_date=filters.end_date, email_id=filters.email_id, action=filters.action, status=filters.status) }}">下一页</a>{% endif %}</div>{% endif %}
+  </div>
+</div>
+{% endblock %}

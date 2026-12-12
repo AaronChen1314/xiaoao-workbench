@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+{% block title %}团队管理员邀请{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css', v=3) }}">{% endblock %}
+{% block content %}
+<main class="glass-panel module-panel">
+  <a href="{{ url_for('module_members') }}">← 成员与团队</a>
+  <h1>团队管理员邀请</h1>
+  <p>为新账号建立一个由其独立管理的团队。通过已授权的私有入口将邀请交给本人。</p>
+  <form method="post" class="member-filters">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="preview">
+    <label>预定账号<input class="form-control" name="username" maxlength="80" required></label>
+    <label>显示名称<input class="form-control" name="display_name" maxlength="120"></label>
+    <label>团队名称<input class="form-control" name="team_name" maxlength="120" placeholder="例如：材料组"></label>
+    <button type="submit" class="btn btn-sm">预览邀请</button>
+  </form>
+  {% if preview %}
+  <section class="section-box">
+    <h2>核对邀请</h2>
+    <p>预定账号 {{ preview.username }}{% if preview.display_name %} · {{ preview.display_name }}{% endif %} · 团队 {{ preview.team_name }}</p>
+    <p>接受后可以管理新团队的成员和已获授权的资源。默认无成员或邮箱资源。本人设置密码后启用管理员身份。</p>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="action" value="create">
+      <input type="hidden" name="preview_token" value="{{ preview.token }}">
+      <button type="submit" class="btn btn-sm">确认生成 24 小时邀请</button>
+    </form>
+  </section>
+  {% endif %}
+  {% set labels = {'pending':'待接受','accepted':'已接受','expired':'已过期','revoked':'已撤销'} %}
+  {% for row in rows %}
+  {% set state = row.status_at(now) %}
+  <article class="section-box">
+    <h2>{{ row.display_name or row.username }}</h2>
+    <p>{{ row.username }} · {{ labels[state] }} · 到期 {{ row.expires_at|bj_time('%Y-%m-%d %H:%M') }}</p>
+    {% if state == 'pending' %}
+    <label>邀请链接<input class="form-control" value="{{ links[row.id] }}" readonly></label>
+    <button type="button" class="btn btn-sm btn-outline copy-invitation">复制邀请链接</button>
+    <span role="status"></span>
+    {% endif %}
+    {% if state in ('pending', 'expired') %}
+    <form method="post" class="module-actions">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="invite_id" value="{{ row.id }}">
+      <button type="submit" class="btn btn-sm btn-outline" name="action" value="resend">生成新链接</button>
+      {% if state == 'pending' %}<button type="submit" class="btn btn-sm btn-outline" name="action" value="revoke">撤销邀请</button>{% endif %}
+    </form>
+    {% endif %}
+  </article>
+  {% else %}<p class="hint">暂无邀请。</p>{% endfor %}
+</main>
+{% endblock %}
+{% block scripts %}
+<script>
+document.querySelectorAll('.copy-invitation').forEach(button => {
+  button.addEventListener('click', async () => {
+    const field = button.previousElementSibling.querySelector('input');
+    const status = button.nextElementSibling;
+    try {
+      await navigator.clipboard.writeText(field.value);
+      status.textContent = '已复制';
+    } catch (_error) {
+      field.focus();
+      field.select();
+      status.textContent = '可手动复制所选链接';
+    }
+  });
+});
+</script>
+{% endblock %}

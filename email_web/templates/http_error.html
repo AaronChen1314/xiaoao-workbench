@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{ title }} · 邮件与会议工作台</title>
+  {% if config.get('UNIFIED_THEME_ENABLED', True) %}
+  <script src="{{ url_for('static', filename='site-theme.js') }}?v=unified-6" data-default-theme="{{ 'dark' if request.endpoint in ['login', 'activate_account'] else 'light' }}" data-site-theme-assets></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/site-theme.css') }}?v=unified-6">
+  {% endif %}
+  <style>
+    body{margin:0;background:var(--site-bg,#f5f5f7);color:var(--site-text,#1d1d1f);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+    main{box-sizing:border-box;max-width:620px;margin:12vh auto;padding:32px 24px;overflow-wrap:anywhere}
+    .error-code{color:var(--site-muted,#59616e);font-size:14px;letter-spacing:.12em}
+    h1{font-size:clamp(28px,6vw,40px);letter-spacing:-.03em;line-height:1.25}
+    p{color:var(--site-muted,#59616e)}
+    .error-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+    .error-actions a{display:inline-flex;min-height:44px;align-items:center;padding:0 16px;border:1px solid var(--site-border,#d3d8e1);border-radius:12px;color:var(--site-accent,#0066cc);text-decoration:none;background:var(--site-panel,#fff)}
+  </style>
+</head>
+<body>
+  <main>
+    <span class="error-code">{{ status }} · 邮件与会议工作台</span>
+    <h1>{{ title }}</h1>
+    <p role="status">{{ message }}</p>
+    <nav class="error-actions" aria-label="返回入口"><a href="/dashboard">返回工作台</a><a href="/meeting">查看会议</a></nav>
+  </main>
+</body>
+</html>

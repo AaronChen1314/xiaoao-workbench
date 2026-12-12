@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block title %}接受团队管理员邀请{% endblock %}
+{% block content %}
+<main class="glass-panel auth-card">
+  <h1>接受团队管理员邀请</h1>
+  {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="{{ url_for('team_admin_accept') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="token" id="invitation-token" value="{{ retry_token or '' }}">
+    <label>受邀账号<input name="username" maxlength="80" class="form-control" value="{{ username or '' }}" autocomplete="username" required></label>
+    <label>密码（12～128 个字符）<input type="password" name="password" minlength="12" maxlength="128" class="form-control" autocomplete="new-password" required></label>
+    <label>再次输入密码<input type="password" name="confirm_password" minlength="12" maxlength="128" class="form-control" autocomplete="new-password" required></label>
+    <button type="submit" class="btn">接受并设置密码</button>
+  </form>
+  <p class="hint">请使用系统管理员提供的预定账号。邀请 24 小时有效。</p>
+</main>
+{% endblock %}
+{% block scripts %}<script>
+const token = new URLSearchParams(location.hash.slice(1)).get('token');
+if (token) document.getElementById('invitation-token').value = token;
+</script>{% endblock %}

@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+{% block title %}修改腾讯会议{% endblock %}
+{% block content %}
+<div class="glass-panel dashboard-panel">
+  <h2>修改本次会议</h2>
+  <section class="section-box" aria-label="受影响的会议" id="original-meeting">
+    <strong>{{ booking.title }}</strong>
+    <p>{{ booking.start_time|bj_time('%Y-%m-%d %H:%M') }} 至 {{ booking.end_time|bj_time('%Y-%m-%d %H:%M') }}（北京时间）</p>
+    {% if booking.series_id %}<p class="hint">本次修改只应用于这一场。周期设置继续生效。</p>{% endif %}
+  </section>
+  <form id="edit-meeting-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>会议主题<select name="title" class="form-control">
+      {% for title in ['论文讨论','课题讨论','组会','其他'] %}
+      <option{% if booking.title == title or (title == '其他' and booking.title not in ['论文讨论','课题讨论','组会']) %} selected{% endif %}>{{ title }}</option>
+      {% endfor %}
+    </select></label>
+    <label>自定义主题（选择其他时使用）<input class="form-control" name="custom_title" maxlength="100" value="{{ booking.title if booking.title not in ['论文讨论','课题讨论','组会','其他'] else '' }}"></label>
+    <label>开始时间（北京时间）<input class="form-control" type="datetime-local" name="start_time" value="{{ booking.start_time|bj_time('%Y-%m-%dT%H:%M') }}" required></label>
+    <label>会议时长<select name="duration_minutes" class="form-control">
+      {% for minutes in [30,60,90,120,180,240] %}
+      <option value="{{ minutes }}"{% if (booking.end_time-booking.start_time).total_seconds()//60 == minutes %} selected{% endif %}>{{ minutes }} 分钟</option>
+      {% endfor %}
+    </select></label>
+    <button class="btn" type="submit">提交修改</button>
+    <a class="btn btn-outline" href="{{ url_for('meeting_page') }}">返回</a>
+  </form>
+  <p id="edit-message" class="hint" role="status" aria-live="polite"></p>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const form = document.getElementById('edit-meeting-form');
+const message = document.getElementById('edit-message');
+const requestId = crypto.randomUUID();
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = form.querySelector('button[type=submit]');
+  if (button.disabled) return;
+  const fields = new FormData(form);
+  const original = document.getElementById('original-meeting');
+  const nextTitle = fields.get('title') === '其他' ? fields.get('custom_title').trim() || '其他' : fields.get('title');
+  const nextTime = fields.get('start_time').replace('T', ' ');
+  const originalSummary = [...original.querySelectorAll('strong, p:first-of-type')].map(node => node.textContent.trim()).join('\n');
+  if (!confirm('确认修改这场会议？\n' + originalSummary + '\n\n修改后\n' +
+      nextTitle + '\n' + nextTime + '（北京时间），' + fields.get('duration_minutes') + ' 分钟')) return;
+  button.disabled = true;
+  message.textContent = '正在提交修改…';
+  try {
+    const response = await fetch({{ url_for('meeting_update_api', booking_id=booking.id)|tojson }}, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json', 'X-CSRFToken': fields.get('csrf_token')},
+      body: JSON.stringify({
+        request_id: requestId, revision: {{ booking.revision }}, title: fields.get('title'),
+        custom_title: fields.get('custom_title'),
+        start_time: new Date(fields.get('start_time') + '+08:00').toISOString(),
+        duration_minutes: Number(fields.get('duration_minutes'))
+      })
+    });
+    if (response.redirected || response.status === 401) {
+      const login = document.createElement('a');
+      login.href = {{ url_for('login', next=url_for('meeting_edit_page', booking_id=booking.id))|tojson }};
+      login.textContent = '重新登录并查看该会议';
+      message.replaceChildren('登录已过期。', login);
+      return;
+    }
+    const data = await response.json();
+    message.textContent = response.ok ? '修改已提交，请返回会议列表查看进度。' : data.error || '修改失败，请核对后重试。';
+    if (!response.ok) button.disabled = false;
+  } catch (_error) {
+    message.textContent = '连接中断，请返回会议列表确认结果。';
+  }
+});
+</script>
+{% endblock %}

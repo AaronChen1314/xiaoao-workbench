@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+node_modules/
+.env
+.env.*
+!.env.qq-assistant.example
+.local-state/
+instance/
+*.db
+*.sqlite*
+*.pem
+*.pfx
+*.key

@@ -1,0 +1,192 @@
+{% extends 'base.html' %}
+{% from 'member_return_link.html' import member_return %}
+{% block title %}批量管理与授权 · 小奥工作台{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css', v=9) }}">{% endblock %}
+{% block content %}
+<main class="glass-panel module-panel" id="batch-hub" data-account="{{ current_user.id }}" data-active-tab="{{ active_tab }}">
+  <div class="module-page-head">
+    <div>
+      <h1>批量管理与授权</h1>
+      <p class="hint">先在下方勾选要处理的本团队普通成员，再选择「权限模板」「邮箱授权」「会议权限」或「账号状态」即可一次预览并生效。</p>
+    </div>
+    <div class="module-page-cta" style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="btn btn-sm btn-outline" href="{{ member_return() }}">← 返回成员与团队</a>
+    </div>
+  </div>
+  {% set admin_section = 'members' %}{% include 'admin_section_nav.html' %}
+
+  <section class="section-box" aria-labelledby="batch-members-heading">
+    <div class="batch-member-head">
+      <h2 id="batch-members-heading" style="margin:0;font-size:17px">1. 选择成员（仅限可管理普通成员）</h2>
+      <div class="module-actions" style="margin:0">
+        <input id="batch-member-search" class="form-control" type="search" placeholder="筛选姓名、账号或团队" style="min-width:190px;max-width:260px" aria-label="筛选成员">
+        <button type="button" class="btn btn-xs btn-outline" id="batch-select-visible">全选当前显示</button>
+        <button type="button" class="btn btn-xs btn-outline" id="batch-clear-all">清空选择</button>
+        <span id="batch-selected-count" class="member-selected-count" aria-live="polite">已选 {{ selected_users|length }} 人</span>
+      </div>
+    </div>
+    <div class="batch-member-grid" id="batch-member-pool">
+      {% for user in users %}
+      <label class="batch-member-item" data-search-text="{{ (user.display_name or '')|lower }} {{ user.username|lower }} {{ user.effective_team_label|lower }}">
+        <input type="checkbox" class="batch-user-check" value="{{ user.id }}" {% if user.id in selected_users %}checked{% endif %}>
+        <span class="batch-member-meta">
+          <strong>{{ user.display_name or user.username }}</strong>
+          <small>{{ user.username }} · {{ user.effective_team_label }}</small>
+          <span class="batch-member-badges">
+            <span class="perm-badge {{ 'is-on' if user.is_active else 'is-off' }}" data-member-active-badge="{{ user.id }}">{{ '正常' if user.is_active else '已停用' }}</span>
+            <span class="perm-badge {{ 'is-on' if booking_access.get(user.id) else 'is-off' }}" data-member-booking-badge="{{ user.id }}">会议：{{ '允许' if booking_access.get(user.id) else '关闭' }}</span>
+            <span class="perm-badge is-on" data-member-mail-badge="{{ user.id }}">邮箱：{{ user.allowed_emails|length }}</span>
+          </span>
+        </span>
+      </label>
+      {% else %}
+      <p class="hint">当前管理范围内没有可处理的普通成员。</p>
+      {% endfor %}
+    </div>
+  </section>
+
+  <nav class="batch-tabs" role="tablist" aria-label="批量操作类型">
+    <button type="button" role="tab" class="tab-btn {{ 'is-active' if active_tab == 'templates' else '' }}" data-batch-tab="templates" aria-selected="{{ 'true' if active_tab == 'templates' else 'false' }}">权限模板（含自定义）</button>
+    <button type="button" role="tab" class="tab-btn {{ 'is-active' if active_tab == 'mail' else '' }}" data-batch-tab="mail" aria-selected="{{ 'true' if active_tab == 'mail' else 'false' }}">批量邮箱授权</button>
+    <button type="button" role="tab" class="tab-btn {{ 'is-active' if active_tab == 'meetings' else '' }}" data-batch-tab="meetings" aria-selected="{{ 'true' if active_tab == 'meetings' else 'false' }}">批量会议权限</button>
+    <button type="button" role="tab" class="tab-btn {{ 'is-active' if active_tab == 'accounts' else '' }}" data-batch-tab="accounts" aria-selected="{{ 'true' if active_tab == 'accounts' else 'false' }}">账号批量维护</button>
+  </nav>
+
+  <!-- Panel 1: Permission Templates + Saved Custom Presets -->
+  <section class="section-box batch-panel" data-batch-panel="templates" {% if active_tab != 'templates' %}hidden{% endif %}>
+    <h2 style="margin-top:0">权限模板</h2>
+    <p class="hint">一键套用预设或您保存的自定义权限组合。应用前会先生成变更预览，仅作用于左侧/上方已选成员。</p>
+    <div class="custom-templates-bar">
+      <div class="module-actions" style="margin:0 0 8px">
+        <input type="text" id="custom-template-name" class="form-control" maxlength="40" placeholder="输入自定义模板名称，例如：新入组默认" style="max-width:240px">
+        <button type="button" class="btn btn-xs btn-outline" id="save-custom-template">保存当前选项为模板</button>
+      </div>
+      <div id="custom-template-list" class="custom-template-list" aria-live="polite"></div>
+    </div>
+
+    <form method="post" id="template-hub-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div id="template-hidden-users" hidden>
+        {% for user in users %}
+        <input type="checkbox" name="user_ids" value="{{ user.id }}" {% if user.id in selected_users %}checked{% endif %}>
+        {% endfor %}
+      </div>
+      <label for="permission-template">选择系统模板</label>
+      <select class="form-control" id="permission-template" name="template">
+        {% for key, label in templates.items() %}<option value="{{ key }}" {% if kind == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+      <p class="hint">「邮件与会议」授予所选邮箱并开启会议预约；「仅会议」保留会议预约并移除可管理邮箱；「科研工具」关闭会议预约并移除可管理邮箱。</p>
+      <details class="section-box" {% if kind == 'mail_meeting' %}open{% endif %}>
+        <summary>「邮件与会议」模板使用的邮箱</summary>
+        <div class="module-email-options">
+          {% for email in emails.values() %}
+          <label><input type="checkbox" name="email_ids" value="{{ email.id }}" {% if email.id in selected_emails %}checked{% endif %}> {{ email.display_name }} <small>{{ email.email_address }}</small></label>
+          {% else %}<p class="hint">当前没有可授权的邮箱。</p>{% endfor %}
+        </div>
+      </details>
+      <button class="btn btn-sm" name="step" value="preview">预览权限变更</button>
+    </form>
+
+    {% if plan %}
+    <section class="section-box" aria-labelledby="permission-preview" style="margin-top:16px">
+      <h2 id="permission-preview">核对 {{ templates[kind] }} 模板</h2>
+      {% for row in plan %}
+        <h3>{{ row.name }}</h3>
+        <ul>
+        {% for email_id in row.add %}<li>增加邮箱 {{ emails[email_id].display_name }}</li>{% endfor %}
+        {% for email_id in row.remove %}<li>移除邮箱 {{ emails[email_id].display_name }}</li>{% endfor %}
+        {% if row.booking is not none %}<li>{{ '增加' if row.booking else '移除' }}会议预约权限</li>{% endif %}
+        {% for reason in row.blocked %}<li>无法调整 · {{ reason }}</li>{% endfor %}
+        {% if not row.add and not row.remove and not row.blocked and row.booking is none %}<li>权限无需变化</li>{% endif %}
+        </ul>
+      {% endfor %}
+      {% if token %}
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="token" value="{{ token }}">
+        <button class="btn btn-sm" name="step" value="apply">确认保存可执行的变更</button>
+      </form>
+      {% endif %}
+    </section>
+    {% endif %}
+  </section>
+
+  <!-- Panel 2: Bulk Mailbox Permissions -->
+  <section class="section-box batch-panel" data-batch-panel="mail" {% if active_tab != 'mail' %}hidden{% endif %}>
+    <h2 style="margin-top:0">批量邮箱授权</h2>
+    <p class="hint">为已选成员批量追加或移除以下邮箱的访问权限（不会影响未勾选的其他邮箱）。</p>
+    <div id="batch-mail-panel" data-endpoint="{{ url_for('bulk_permissions') }}">
+      <div class="module-actions" style="margin-top:0">
+        <button type="button" class="btn btn-xs btn-outline" id="batch-mail-all">全选邮箱</button>
+        <button type="button" class="btn btn-xs btn-outline" id="batch-mail-clear">清空邮箱</button>
+      </div>
+      <div class="module-email-options" style="margin-bottom:12px">
+        {% for email in emails.values() %}
+        <label><input type="checkbox" class="batch-mail-check" value="{{ email.id }}"> {{ email.display_name }} <small>{{ email.email_address }}</small></label>
+        {% else %}<p class="hint">当前没有可授权的邮箱。</p>{% endfor %}
+      </div>
+      <div class="module-actions">
+        <button type="button" class="btn btn-sm" data-batch-mail-op="grant">预览授予所选邮箱</button>
+        <button type="button" class="btn btn-sm btn-outline" data-batch-mail-op="revoke">预览取消所选邮箱</button>
+      </div>
+      <p id="batch-mail-result" role="status" aria-live="polite"></p>
+      <div id="batch-mail-plan" class="section-box" hidden>
+        <h3 style="margin-top:0">核对邮箱权限变更</h3>
+        <p id="batch-mail-summary"></p>
+        <ul id="batch-mail-rows"></ul>
+        <button type="button" class="btn btn-sm" id="batch-mail-confirm">确认保存</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Panel 3: Bulk Meeting Access -->
+  <section class="section-box batch-panel" data-batch-panel="meetings" {% if active_tab != 'meetings' %}hidden{% endif %}>
+    <h2 style="margin-top:0">批量会议权限</h2>
+    <p class="hint">为已选的本团队普通成员批量开启或关闭「腾讯会议预约」权限；管理员默认具备预约权限。</p>
+    <div id="batch-meeting-panel" data-endpoint="{{ url_for('member_batch_meeting_access') }}">
+      <div class="module-actions">
+        <button type="button" class="btn btn-sm" data-batch-meeting-enabled="1">预览允许预约</button>
+        <button type="button" class="btn btn-sm btn-outline" data-batch-meeting-enabled="0">预览关闭预约</button>
+      </div>
+      <p id="batch-meeting-result" role="status" aria-live="polite"></p>
+      <div id="batch-meeting-plan" class="section-box" hidden>
+        <h3>核对会议权限变更</h3>
+        <ul id="batch-meeting-rows"></ul>
+        <button type="button" class="btn btn-sm" id="batch-meeting-confirm">确认保存</button>
+        <button type="button" class="btn btn-sm btn-outline" id="batch-meeting-cancel">返回调整</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Panel 4: Bulk Account Maintenance -->
+  <section class="section-box batch-panel" data-batch-panel="accounts" {% if active_tab != 'accounts' %}hidden{% endif %}>
+    <div class="section-heading-row" style="margin-bottom:8px">
+      <h2 style="margin:0">账号批量维护</h2>
+      <a class="btn btn-xs btn-outline" href="{{ url_for('admin_panel', panel='members/accounts') }}">单个密码/会话工具 →</a>
+    </div>
+    <p class="hint">对已选成员执行批量启用、停用或统一修改说明，保存前均提供预览确认。</p>
+    <div id="batch-account-panel" data-endpoint="{{ url_for('bulk_users') }}">
+      <div class="module-actions">
+        <label>批量操作
+          <select id="batch-account-op" class="form-control">
+            <option value="disable">停用账号</option>
+            <option value="enable">启用账号</option>
+            <option value="note">统一修改说明</option>
+          </select>
+        </label>
+        <label id="batch-account-note-wrap" hidden>新说明
+          <input id="batch-account-note" class="form-control" maxlength="255" placeholder="留空表示清空说明">
+        </label>
+        <button type="button" class="btn btn-sm" id="batch-account-preview">预览变更</button>
+      </div>
+      <p id="batch-account-result" role="status" aria-live="polite"></p>
+      <div id="batch-account-plan" class="section-box" hidden>
+        <h3 style="margin-top:0">核对账号状态变更</h3>
+        <div id="batch-account-rows"></div>
+        <button type="button" class="btn btn-sm" id="batch-account-confirm">确认保存</button>
+      </div>
+    </div>
+  </section>
+</main>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='member-batch-hub.js', v=3) }}" defer></script>{% endblock %}

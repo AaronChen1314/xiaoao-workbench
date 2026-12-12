@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <link rel="icon" type="image/svg+xml" href="/favicon.ico">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <title>{% block title %}邮件与会议工作台{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.min.css') }}?v=19">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/workspace-focus.css') }}?v=calendar-today-2">
+  {% if config.get('UNIFIED_THEME_ENABLED', True) %}
+  <script src="{{ url_for('static', filename='site-theme.js') }}?v=unified-14" data-default-theme="light" data-site-theme-assets></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/site-theme.css') }}?v=unified-13">
+  {% endif %}
+  {% block head %}{% endblock %}
+  <style>
+    body.workspace-page { display: flex; flex-direction: column; height: auto; min-height: 100vh; min-height: 100dvh; }
+    body.workspace-page > .workspace-content { flex: 1 0 auto; min-height: 0; }
+    .workspace-footer { flex: 0 0 auto; color: var(--site-muted, inherit); text-align: center; padding: 12px 16px max(16px, env(safe-area-inset-bottom)); }
+    .icp-link { color: inherit; font-size: 12px; line-height: 1.5; text-decoration: none; }
+    .icp-link:hover, .icp-link:focus-visible { text-decoration: underline; }
+  </style>
+</head>
+{% set focused_view = request.endpoint in ['login', 'dashboard', 'meeting_page', 'ai_hub.page', 'web_assistant.page'] %}
+<body class="workspace-page{% if focused_view %} focused-workspace{% endif %}">
+  {% if not focused_view %}
+  <img class="bg-poster" src="{{ url_for('static', filename='assets/back.webp') }}" alt="background" loading="lazy">
+  {% if config.BACKGROUND_VIDEO_ENABLED %}<video class="bg-video" muted loop playsinline preload="none" poster="{{ url_for('static', filename='assets/back.webp') }}">
+    <source data-src="{{ url_for('static', filename='assets/back.mp4') }}" type="video/mp4">
+  </video>{% endif %}
+  <div class="overlay"></div>
+  {% endif %}
+
+  <nav class="navbar" aria-label="工作台导航">
+    <a href="{{ url_for('index') }}" class="brand workspace-brand" aria-label="小奥工作台首页"><span class="workspace-brand-mark" aria-hidden="true">奥</span>小奥工作台</a>
+    <div class="nav-links">
+      {% set hide_research_nav = request.endpoint in ['user_onboarding', 'account'] %}
+      {% if current_user.is_authenticated %}
+        <a href="{{ url_for('dashboard') }}" class="primary-nav-link{% if request.endpoint == 'dashboard' %} is-current{% endif %}" {% if request.endpoint == 'dashboard' %}aria-current="page"{% endif %}>邮件获取</a>
+        {% if meeting_nav_allowed %}<a href="{{ url_for('meeting_page') }}" class="primary-nav-link{% if request.endpoint == 'meeting_page' %} is-current{% endif %}" {% if request.endpoint == 'meeting_page' %}aria-current="page"{% endif %}>腾讯会议预约</a>{% endif %}
+        {% if config.get('WEB_ASSISTANT_ENABLED', True) and user_has_permission(current_user, 'assistant.web.use') %}<a href="{{ url_for('web_assistant.page') }}" class="assistant-nav-link{% if request.endpoint == 'web_assistant.page' %} is-current{% endif %}" {% if request.endpoint == 'web_assistant.page' %}aria-current="page"{% endif %}>小奥同学</a>{% endif %}
+        {% if not hide_research_nav %}<a href="{{ url_for('ai_hub.page') }}" class="primary-nav-link{% if request.endpoint == 'ai_hub.page' %} is-current{% endif %}" {% if request.endpoint == 'ai_hub.page' %}aria-current="page"{% endif %}>AI 情报</a>{% endif %}
+        <details class="account-menu"><summary>{{ current_user.display_name or current_user.username }} <span aria-hidden="true">⌄</span></summary><div class="account-menu-items">
+          <a href="{{ url_for('account') }}">个人中心</a>
+          {% if can_open_xiaoao_secretary() %}<a href="{{ url_for('secretary_center.page', entry='xiaoao') }}">个人秘书</a>{% endif %}
+          {% if current_user.is_admin %}<a href="{{ url_for('module_members') if config.MODULE_MANAGEMENT_ENABLED else url_for('admin') }}" class="nav-admin">{{ '管理工作台' if config.MODULE_MANAGEMENT_ENABLED else '管理后台' }}</a>{% endif %}
+          {% if current_user.is_system_admin %}<a href="{{ url_for('register') }}">新增管理员</a>{% endif %}
+          {% if config.CODEX_INVITE_ENABLED and current_user.is_system_admin %}<a href="{{ url_for('codex_invite.workbench') }}">邀请助手</a>{% endif %}
+          <form method="post" action="{{ url_for('logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-link">退出登录</button>
+          </form>
+        </div></details>
+      {% else %}
+        <a href="{{ url_for('login', next='/dashboard') }}" class="primary-nav-link">邮件获取</a>
+        <a href="{{ url_for('login', next='/meeting') }}" class="primary-nav-link">腾讯会议预约</a>
+        <a href="{{ url_for('ai_hub.page') }}" class="primary-nav-link{% if request.endpoint == 'ai_hub.page' %} is-current{% endif %}" {% if request.endpoint == 'ai_hub.page' %}aria-current="page"{% endif %}>AI 情报</a>
+        <a href="{{ url_for('signup') }}" class="primary-nav-link">注册</a>
+        <a href="{{ url_for('login') }}" class="primary-nav-link">登录</a>
+      {% endif %}
+    </div>
+  </nav>
+
+  <div class="toast-container" id="toast-container">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <div class="toast toast-{{ category }}" data-auto-dismiss>
+          <span>{{ message }}</span>
+          <button class="toast-close" onclick="this.parentElement.remove()">x</button>
+        </div>
+      {% endfor %}
+    {% endwith %}
+  </div>
+
+  <div class="container workspace-content">
+    {% block content %}{% endblock %}
+  </div>
+
+  <script>
+    const v = document.querySelector('.bg-video');
+    function showVideo(){ if (v) v.classList.add('is-ready'); }
+    if (v && v.readyState >= 2) showVideo();
+    if (v) {
+      const connection = navigator.connection;
+      const limited = connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType || '') || window.matchMedia('(prefers-reduced-motion: reduce), (max-width: 768px)').matches;
+      if (!limited) window.addEventListener('load', () => {
+        const loadVideo = () => { const source = v.querySelector('source'); source.src = source.dataset.src; v.load(); v.play().catch(() => {}); };
+        if ('requestIdleCallback' in window) requestIdleCallback(loadVideo, {timeout: 4000}); else setTimeout(loadVideo, 1500);
+      }, {once: true});
+      v.addEventListener('loadeddata', showVideo, { once: true });
+      v.addEventListener('canplay', showVideo, { once: true });
+      v.addEventListener('playing', showVideo, { once: true });
+    }
+    document.querySelectorAll('.toast[data-auto-dismiss]').forEach(toast => {
+      setTimeout(() => toast.classList.add('hiding'), 4500);
+      setTimeout(() => toast.remove(), 5000);
+    });
+    function showToast(message, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      toast.className = 'toast toast-' + type;
+      toast.innerHTML = '<span></span><button class="toast-close" onclick="this.parentElement.remove()">x</button>';
+      toast.querySelector('span').textContent = message;
+      container.appendChild(toast);
+      setTimeout(() => toast.classList.add('hiding'), 4500);
+      setTimeout(() => toast.remove(), 5000);
+    }
+    document.querySelectorAll('.password-toggle').forEach(button => {
+      button.addEventListener('click', () => {
+        const input = button.closest('.password-field')?.querySelector('input');
+        if (!input) return;
+        const visible = input.type === 'text';
+        input.type = visible ? 'password' : 'text';
+        button.textContent = visible ? '◎' : '◉';
+        button.setAttribute('aria-label', visible ? '显示密码' : '隐藏密码');
+      });
+    });
+    document.addEventListener('click', event => {
+      document.querySelectorAll('.account-menu[open]').forEach(menu => { if (!menu.contains(event.target)) menu.open = false; });
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') document.querySelectorAll('.account-menu[open]').forEach(menu => { menu.open = false; menu.querySelector('summary').focus(); });
+    });
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
+  </script>
+  {% block scripts %}{% endblock %}
+  <footer class="workspace-footer">
+    <a class="icp-link" href="https://beian.miit.gov.cn/" rel="noopener">湘ICP备2026056164号</a>
+  </footer>
+</body>
+</html>

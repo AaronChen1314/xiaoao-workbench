@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block title %}公式识别管理 · 小奥工作台{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css', v=3) }}">{% endblock %}
+{% block content %}
+<div class="glass-panel module-panel">
+  <h2>公式识别管理</h2><p class="hint">默认每人每天免费 {{ default_limit }} 张，按北京时间零点刷新。此处只管理网站公共额度，自备 Key 的使用不计入这里。</p>
+  {% set admin_section = 'formula' %}{% include 'admin_section_nav.html' %}
+  <p>公共识别服务：<strong>{{ '可用' if service_ready else '尚未就绪' }}</strong></p>{% if not service_ready %}<div class="alert alert-info">公共识别暂不可用，请联系系统管理员；用户仍可在公式工具中使用自己的 Key。额度调整不会自动启用服务。</div>{% endif %}
+  <form method="get" class="module-search"><label for="formula-search">查找成员</label><input id="formula-search" name="q" class="form-control" maxlength="120" value="{{ search }}" placeholder="姓名、备注或账号"><button class="btn btn-sm" type="submit">搜索</button></form>
+  <form id="formula-quota-form" data-endpoint="{{ url_for('formula_management.update_quota') }}" data-maximum="{{ max_limit }}" data-default-limit="{{ default_limit }}">
+    <div class="module-actions"><button type="button" class="btn btn-sm btn-outline" id="formula-select-page">全选本页</button><button type="button" class="btn btn-sm btn-outline" id="formula-clear-page">清空选择</button><span id="formula-selected" aria-live="polite">已选0人</span></div>
+    <div class="table-wrap"><table class="admin-table"><thead><tr><th>选择</th><th>成员</th><th>团队</th><th>账号</th><th>每天额度</th><th>今日已用 / 剩余</th><th>近30天记录<br>成功 / 失败 / 处理中</th></tr></thead><tbody>
+    {% for user in users %}{% set limit = user.formula_daily_limit if user.formula_daily_limit is not none else default_limit %}{% set used = usage.get(user.id, 0) %}{% set stats = counts.get(user.id,{}) %}
+    <tr data-user-row="{{ user.id }}" data-used="{{ used }}"><td><input type="checkbox" name="user_ids" value="{{ user.id }}" aria-label="选择 {{ user.display_name or user.username }}"></td><td><strong>{{ user.display_name or user.note or user.username }}</strong><div class="hint">{{ user.username }}{% if user.is_admin %} · 管理员{% endif %}</div></td><td>{{ user.effective_team_label }}</td><td>{{ '正常' if user.is_active else '已停用' }}</td><td data-limit>{{ limit }} 张{{ '（默认）' if user.formula_daily_limit is none else '' }}</td><td data-usage>{{ used }} / {{ [0,limit-used]|max }}</td><td>{{ stats.get('succeeded',0) }} / {{ stats.get('failed',0) }} / {{ stats.get('pending',0) }}</td></tr>
+    {% else %}<tr><td colspan="7">当前范围没有符合条件的成员。</td></tr>{% endfor %}</tbody></table></div>
+    <div class="module-actions"><label>每日免费额度（0至{{ max_limit }}）<input id="formula-limit" class="form-control" type="number" value="{{ default_limit }}" min="0" max="{{ max_limit }}" step="1" required></label><button type="submit" class="btn btn-sm" name="operation" value="set">保存所选成员额度</button><button type="submit" class="btn btn-sm btn-outline" name="operation" value="reset" formnovalidate>恢复默认额度</button></div>
+    <p class="hint">0表示暂停公共免费识别，不会停用账号或删除结果。调整不清空当天用量，已受理的识别正常结算；恢复默认后仍按当天用量计算余额。{% if current_user.is_system_admin %}超过 {{ default_limit }} 张将更多使用公共识别额度，保存前会提示确认。{% else %}你只能调整本团队普通成员，最高 {{ max_limit }} 张；更高额度由系统管理员配置。{% endif %}</p>
+    <p id="formula-quota-result" role="status" aria-live="polite"></p>
+  </form>
+  <nav class="module-actions" aria-label="成员分页"><span>共{{ pagination.total }}人，每页50人 · {{ date }}（北京时间）</span>{% if pagination.has_prev %}<a class="btn btn-sm btn-outline" href="{{ url_for('formula_management.page',q=search,page=pagination.prev_num) }}">上一页</a>{% endif %}{% if pagination.has_next %}<a class="btn btn-sm btn-outline" href="{{ url_for('formula_management.page',q=search,page=pagination.next_num) }}">下一页</a>{% endif %}</nav>
+  <details class="section-box" open><summary>最近50条请求记录（当前权限范围）</summary><p class="hint">不展示图片和识别正文。重复请求只保留当前结果，失败重试不作为多次成功统计；“处理中”包含尚未回收的超时占额，用户下次查询额度时会按原规则回收。</p><div class="table-wrap"><table class="admin-table"><thead><tr><th>成员</th><th>状态</th><th>请求时间（北京时间）</th><th>最近更新</th></tr></thead><tbody>{% for record in recent %}<tr><td>{{ record.display_name or record.username }}</td><td>{{ {'pending':'处理中','succeeded':'成功','failed':'失败，已按规则退额'}.get(record.status,'待核实') }}</td><td>{{ record.created_at|bj_time('%m-%d %H:%M:%S') }}</td><td>{{ record.updated_at|bj_time('%m-%d %H:%M:%S') }}</td></tr>{% else %}<tr><td colspan="4">暂无请求记录。</td></tr>{% endfor %}</tbody></table></div></details>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='formula-management.js', v=2) }}" defer></script>{% endblock %}

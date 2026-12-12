@@ -1,0 +1,255 @@
+{% extends 'base.html' %}
+{% block title %}小奥助理统一管理中心{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css', v=3) }}">
+<style>
+  .ah-panel { display: flex; flex-direction: column; gap: 18px; }
+  .ah-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 8px; }
+  .ah-status { min-height: 22px; margin: 0; font-size: 13px; color: var(--site-text, #1d1d1f); }
+  .ah-status[data-kind="error"] { color: var(--site-danger, #b42318); }
+  .ah-status[data-kind="success"] { color: var(--site-success, #087443); }
+  .ah-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 12px; }
+  .ah-kpi-card { padding: 14px; border-radius: 12px; border: 1px solid var(--site-border, #d2d2d7); background: var(--site-panel-alt, #f8fafc); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .ah-kpi-label { font-size: 12px; color: var(--site-muted, #5a6578); }
+  .ah-kpi-value { font-size: 24px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--site-text, #1d1d1f); }
+  .ah-kpi-sub { font-size: 12px; color: var(--site-muted, #5a6578); font-variant-numeric: tabular-nums; }
+  .ah-quota-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 14px; }
+  .ah-quota-card { padding: 14px; border-radius: 12px; border: 1px solid var(--site-border, #d2d2d7); background: var(--site-panel, #fff); display: flex; flex-direction: column; gap: 8px; }
+  .ah-quota-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ah-quota-title { font-weight: 600; font-size: 14px; color: var(--site-text, #1d1d1f); }
+  .ah-quota-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--site-muted, #5a6578); font-variant-numeric: tabular-nums; }
+  .ah-quota-track { width: 100%; height: 10px; border-radius: 999px; background: var(--site-border, #e5e7eb); overflow: hidden; }
+  .ah-quota-fill { height: 100%; border-radius: 999px; transition: width .25s ease; background: #16a34a; }
+  .ah-quota-fill[data-level="warning"] { background: #d97706; }
+  .ah-quota-fill[data-level="critical"] { background: #dc2626; }
+  .ah-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .ah-badge[data-tone="normal"], .ah-badge[data-tone="active"] { background: rgba(22, 163, 74, .14); color: #15803d; }
+  .ah-badge[data-tone="warning"], .ah-badge[data-tone="degraded"], .ah-badge[data-tone="pending"] { background: rgba(217, 119, 6, .16); color: #b45309; }
+  .ah-badge[data-tone="critical"], .ah-badge[data-tone="disabled"], .ah-badge[data-tone="revoked"] { background: rgba(220, 38, 38, .14); color: #b91c1c; }
+  .ah-badge[data-tone="muted"] { background: var(--site-panel-alt, #f1f5f9); color: var(--site-muted, #5a6578); border: 1px solid var(--site-border, #d2d2d7); }
+  html[data-site-theme="dark"] .ah-badge[data-tone="normal"], html[data-site-theme="dark"] .ah-badge[data-tone="active"] { color: #86efac; }
+  html[data-site-theme="dark"] .ah-badge[data-tone="warning"], html[data-site-theme="dark"] .ah-badge[data-tone="degraded"], html[data-site-theme="dark"] .ah-badge[data-tone="pending"] { color: #fcd34d; }
+  html[data-site-theme="dark"] .ah-badge[data-tone="critical"], html[data-site-theme="dark"] .ah-badge[data-tone="disabled"], html[data-site-theme="dark"] .ah-badge[data-tone="revoked"] { color: #fca5a5; }
+  .ah-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: end; margin-top: 12px; }
+  .ah-form-grid label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--site-text, #1d1d1f); margin: 0; }
+  .ah-form-grid .ah-wide { grid-column: 1 / -1; }
+  .ah-form-grid .form-control { width: 100%; box-sizing: border-box; }
+  .ah-form-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .ah-row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .ah-table td { overflow-wrap: anywhere; vertical-align: top; }
+  .ah-filter-bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 12px 0; }
+  .ah-filter-bar label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; flex: 1 1 150px; margin: 0; }
+  .ah-filter-bar .form-control { width: 100%; box-sizing: border-box; min-height: 38px; }
+  .ah-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 12px; }
+  .ah-tab { min-height: 36px; padding: 6px 14px; border-radius: 10px; border: 1px solid var(--site-border, #d2d2d7); background: var(--site-panel-alt, #f5f7fa); color: var(--site-text, #1d1d1f); font-size: 13px; font-weight: 600; cursor: pointer; }
+  .ah-tab.is-active { border-color: #086ad4; background: rgba(8, 106, 212, .12); color: #086ad4; }
+  .ah-subhead { margin: 16px 0 8px; font-size: 15px; }
+  @media (max-width: 600px) {
+    .ah-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .ah-kpi-value { font-size: 20px; }
+    .ah-quota-list { grid-template-columns: 1fr; }
+    .ah-form-grid { grid-template-columns: 1fr; }
+    .ah-filter-bar label { flex: 1 1 100%; }
+  }
+</style>
+{% endblock %}
+{% block content %}
+<div class="glass-panel module-panel admin-panel admin-workspace ah-panel" id="assistant-admin-hub">
+  <div class="admin-heading">
+    <div>
+      <h2>小奥助理统一管理中心</h2>
+      <p>统一监控全平台用户活跃度、QQ 20 人配额水位、多渠道机器人配置、跨端绑定关系与调用异常。</p>
+    </div>
+    <span class="admin-heading-badge">系统管理员</span>
+  </div>
+
+  {% if config.MODULE_MANAGEMENT_ENABLED %}{% set admin_section = 'qq' %}{% include 'admin_section_nav.html' %}{% endif %}
+
+  <div class="ah-tools">
+    <a class="btn btn-sm" href="{{ url_for('qq_assistant_admin_page') }}">QQ 助手通讯录与通知</a>
+    <a class="btn btn-sm" href="/assistant">前往小奥同学</a>
+    <button class="btn btn-sm" type="button" id="ah-refresh-all">刷新全部看板</button>
+    <span class="hint" id="ah-generated-at"></span>
+  </div>
+  <p id="ah-status" class="ah-status" role="status" aria-live="polite"></p>
+
+  <!-- 分区 1：核心指标卡 + QQ 20 人配额水位 -->
+  <section class="section-box" id="ah-section-overview">
+    <h3>1. 核心指标与 QQ 配额水位</h3>
+    <p class="hint">统计网页小奥与 QQ 渠道的用户活跃度、Web Push 离线提醒订阅情况，以及各 QQ 机器人的 20 人配额占用预警（75% 预警 / 90% 告警）。</p>
+    <div class="ah-kpi-grid" id="ah-kpi-grid">
+      <div class="ah-kpi-card"><span class="ah-kpi-label">平台用户总数</span><strong class="ah-kpi-value" id="kpi-users-total">—</strong><span class="ah-kpi-sub" id="kpi-users-new">近7日新增 — / 近30日 —</span></div>
+      <div class="ah-kpi-card"><span class="ah-kpi-label">近 7 天活跃用户</span><strong class="ah-kpi-value" id="kpi-active-7d">—</strong><span class="ah-kpi-sub" id="kpi-active-30d">近30天活跃 —</span></div>
+      <div class="ah-kpi-card"><span class="ah-kpi-label">网页小奥去重用户</span><strong class="ah-kpi-value" id="kpi-web-users">—</strong><span class="ah-kpi-sub">已发起过网页对话</span></div>
+      <div class="ah-kpi-card"><span class="ah-kpi-label">Web Push 活跃订阅</span><strong class="ah-kpi-value" id="kpi-push-subs">—</strong><span class="ah-kpi-sub">可接收离线浏览器推送</span></div>
+      <div class="ah-kpi-card"><span class="ah-kpi-label">QQ 活跃绑定 / 总配额</span><strong class="ah-kpi-value" id="kpi-qq-quota">—</strong><span class="ah-kpi-sub" id="kpi-qq-level">水位状态：—</span></div>
+    </div>
+    <h4 class="ah-subhead">各 QQ 机器人配额水位条</h4>
+    <div class="ah-quota-list" id="ah-quota-list">
+      <p class="hint">正在加载配额数据…</p>
+    </div>
+  </section>
+
+  <!-- 分区 2：渠道与机器人配置管理 -->
+  <section class="section-box" id="ah-section-bots">
+    <h3>2. 渠道与机器人配置管理</h3>
+    <p class="hint">支持多机器人/多渠道扩展配置。提交的密钥凭证使用 AES-256-GCM 加密落盘，页面与接口永不回显明文；编辑时留空密钥即可保留既有加密凭证。</p>
+    <form id="ah-bot-form" class="ah-form-grid">
+      <label>机器人 ID（bot_id）
+        <input name="bot_id" class="form-control" maxlength="80" required placeholder="例如 default 或 qq-bot-2" autocomplete="off" spellcheck="false">
+      </label>
+      <label>显示名称
+        <input name="display_name" class="form-control" maxlength="120" required placeholder="例如 默认 QQ 机器人" autocomplete="off">
+      </label>
+      <label>渠道类型
+        <select name="channel_type" class="form-control">
+          <option value="qqbot">QQ 机器人 (qqbot)</option>
+          <option value="wecom">企业微信 (wecom)</option>
+          <option value="feishu">飞书 (feishu)</option>
+          <option value="dingtalk">钉钉 (dingtalk)</option>
+          <option value="telegram">Telegram (telegram)</option>
+          <option value="custom">自定义渠道 (custom)</option>
+        </select>
+      </label>
+      <label>最大绑定配额
+        <input name="max_user_quota" class="form-control" type="number" min="1" max="100000" value="20" required>
+      </label>
+      <label>运行状态
+        <select name="status" class="form-control">
+          <option value="active">正常运行 (active)</option>
+          <option value="degraded">降级运行 (degraded)</option>
+          <option value="disabled">已停用 (disabled)</option>
+        </select>
+      </label>
+      <label class="ah-wide">密钥凭证（可选；支持 JSON 或密钥串，保存后加密且不回显）
+        <input name="credentials" type="password" class="form-control" autocomplete="new-password" placeholder="留空表示保持原有密钥不变">
+      </label>
+      <div class="ah-wide ah-form-actions">
+        <button class="btn btn-sm" type="submit" id="ah-bot-submit">保存机器人配置</button>
+        <button class="btn btn-sm btn-outline" type="button" id="ah-bot-reset">重置表单</button>
+      </div>
+    </form>
+    <div class="table-wrap" style="margin-top:16px">
+      <table class="admin-table ah-table">
+        <thead>
+          <tr>
+            <th>机器人 ID / 名称</th>
+            <th>渠道</th>
+            <th>活跃绑定 / 配额</th>
+            <th>加密凭证</th>
+            <th>运行状态</th>
+            <th>最近心跳</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="ah-bots-rows">
+          <tr><td colspan="7">正在加载机器人配置…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 分区 3：统一渠道绑定关系表 -->
+  <section class="section-box" id="ah-section-bindings">
+    <h3>3. 统一渠道绑定关系</h3>
+    <p class="hint">合并展示新表 ChannelBinding 与历史 QQUserBinding，外部身份标识自动脱敏；撤销后将同步作废待确认动作并写入审计日志。</p>
+    <form id="ah-binding-filter-form" class="ah-filter-bar">
+      <label>搜索用户名 / 展示名
+        <input id="ah-filter-q" name="q" class="form-control" placeholder="输入用户名、姓名或机器人 ID" autocomplete="off">
+      </label>
+      <label>渠道筛选
+        <select id="ah-filter-channel" name="channel" class="form-control">
+          <option value="">全部渠道</option>
+          <option value="qqbot">QQ 机器人</option>
+          <option value="wecom">企业微信</option>
+          <option value="feishu">飞书</option>
+          <option value="dingtalk">钉钉</option>
+          <option value="telegram">Telegram</option>
+          <option value="custom">自定义</option>
+        </select>
+      </label>
+      <label>状态筛选
+        <select id="ah-filter-status" name="status" class="form-control">
+          <option value="">全部状态</option>
+          <option value="active">已绑定 (active)</option>
+          <option value="pending">待审核 (pending)</option>
+          <option value="revoked">已撤销 (revoked)</option>
+        </select>
+      </label>
+      <div class="ah-form-actions">
+        <button class="btn btn-sm" type="submit" id="ah-filter-submit">筛选</button>
+        <button class="btn btn-sm btn-outline" type="button" id="ah-filter-reset">清空条件</button>
+      </div>
+    </form>
+    <div class="table-wrap">
+      <table class="admin-table ah-table">
+        <thead>
+          <tr>
+            <th>网站用户</th>
+            <th>渠道 / 机器人</th>
+            <th>外部标识（脱敏）</th>
+            <th>绑定来源</th>
+            <th>状态</th>
+            <th>最近活跃</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="ah-bindings-rows">
+          <tr><td colspan="7">正在加载绑定关系…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 分区 4：调用量 / 失败率 / 限流监控 -->
+  <section class="section-box" id="ah-section-usage">
+    <h3>4. 调用量、失败率与限流监控</h3>
+    <p class="hint">按渠道汇总近 7 天 / 近 30 天的请求量、大模型调用、语音转写、失败率、限流触发次数及平均延迟，并展示近 7 天异常关注用户 Top 10。</p>
+    <div class="ah-tabs" role="tablist" aria-label="统计周期">
+      <button type="button" class="ah-tab is-active" id="ah-tab-7d" data-window="last_7d" role="tab" aria-selected="true">近 7 天</button>
+      <button type="button" class="ah-tab" id="ah-tab-30d" data-window="last_30d" role="tab" aria-selected="false">近 30 天</button>
+    </div>
+    <p class="hint" id="ah-usage-summary"></p>
+    <div class="table-wrap">
+      <table class="admin-table ah-table">
+        <thead>
+          <tr>
+            <th>渠道</th>
+            <th>请求总数</th>
+            <th>LLM 调用</th>
+            <th>语音转写 (STT)</th>
+            <th>错误次数</th>
+            <th>失败率</th>
+            <th>触发限流</th>
+            <th>平均延迟 (ms)</th>
+          </tr>
+        </thead>
+        <tbody id="ah-usage-rows">
+          <tr><td colspan="8">正在加载用量数据…</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h4 class="ah-subhead">近 7 天异常行为关注名单（错误 / 限流 Top 10）</h4>
+    <div class="table-wrap">
+      <table class="admin-table ah-table">
+        <thead>
+          <tr>
+            <th>用户</th>
+            <th>近 7 天请求数</th>
+            <th>错误次数</th>
+            <th>触发限流次数</th>
+            <th>失败率</th>
+          </tr>
+        </thead>
+        <tbody id="ah-anomaly-rows">
+          <tr><td colspan="5">正在加载异常名单…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/assistant-admin.js') }}?v=1" defer></script>
+{% endblock %}

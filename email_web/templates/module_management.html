@@ -1,0 +1,121 @@
+{% extends 'base.html' %}
+{% set is_meeting = module == 'meetings' %}
+{% block title %}{{ '会议管理' if is_meeting else '邮件管理' }} · 小奥工作台{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css', v=10) }}">{% endblock %}
+{% block content %}
+<div class="glass-panel module-panel admin-workspace" data-module="{{ module }}">
+  <div class="module-page-head">
+    <div>
+      <h1>{{ '会议管理' if is_meeting else '邮件管理' }}</h1>
+      <p class="hint">{% if is_meeting %}集中管理所属成员的腾讯会议预约权限与记录通知。{% else %}集中管理所属成员的可用邮箱权限与提取统计。{% endif %}</p>
+    </div>
+    <div class="module-page-cta" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <a class="btn btn-sm btn-outline" href="{{ url_for('meeting_page' if is_meeting else 'dashboard') }}">返回{{ '预约' if is_meeting else '邮件获取' }}</a>
+      <a class="btn btn-sm" href="{{ url_for('module_member_new', **({'from': 'meetings'} if is_meeting else {})) }}" data-open-member-modal data-default-booking="{{ '1' if is_meeting else '0' }}">＋ 新增成员与授权</a>
+    </div>
+  </div>
+  {% set admin_section = module %}{% set compact_admin_nav = current_user.is_system_admin %}{% include 'admin_section_nav.html' %}
+  {% if is_meeting %}
+    {% set meeting_section = 'permissions' %}{% set show_team_account = can_manage_team_account %}{% include '_meeting_admin_nav.html' %}
+    <p class="hint">此处设置成员在主团队的预约功能。具体会议账号及兼属成员的权限请到对应团队的「团队账号」分配。</p>
+  {% else %}
+    <nav class="module-links admin-subnav" aria-label="邮件管理功能">
+      <a class="btn btn-sm btn-outline" href="{{ url_for('module_management', module='mail') }}" aria-current="page">邮箱授权</a>
+    {% if current_user.is_system_admin %}<a class="btn btn-sm btn-outline" href="{{ url_for('admin_panel', panel='mail/settings') }}">邮箱配置与授权码</a>{% endif %}<a class="btn btn-sm btn-outline" href="{{ url_for('admin_panel', panel='mail/activity') }}">提取记录与异常</a>{% if current_user.is_system_admin %}<a class="btn btn-sm btn-outline" href="{{ url_for('admin_panel', panel='mail/analytics') }}">使用统计</a>{% endif %}<a class="btn btn-sm btn-outline" href="{{ url_for('admin_panel', panel='mail/follow-up') }}">待跟进用户</a>
+    </nav>
+  {% endif %}
+  <form method="get" class="member-filters admin-filter-bar" aria-label="筛选成员">
+    <label>查找成员<input name="q" class="form-control" value="{{ search }}" maxlength="120" placeholder="姓名、备注或账号"></label>
+    {% if not is_meeting and emails %}
+    <label>按邮箱管理
+      <select class="form-control" name="mailbox_id">
+        <option value="">按成员管理多个邮箱</option>
+        {% for email in emails %}
+        <option value="{{ email.id }}"{% if mailbox and mailbox.id == email.id %} selected{% endif %}>{{ email.display_name }}（{{ email.email_address }}）</option>
+        {% endfor %}
+      </select>
+    </label>
+      {% if mailbox %}
+    <label>授权状态
+      <select class="form-control" name="mail_access">
+        <option value="">全部成员</option>
+        <option value="granted"{% if mail_access == 'granted' %} selected{% endif %}>可使用</option>
+        <option value="missing"{% if mail_access == 'missing' %} selected{% endif %}>未授权</option>
+      </select>
+    </label>
+      {% endif %}
+    {% endif %}
+    <button class="btn btn-sm" type="submit">筛选</button>
+  </form>
+  {% if not is_meeting and emails and current_user.is_admin %}
+  <details class="admin-disclosure admin-health" id="mailbox-health">
+    <summary>邮箱连通性{% if mailbox %} · {{ mailbox.display_name }}{% endif %}</summary>
+    <div class="table-wrap"><table class="admin-table"><thead><tr><th>邮箱</th><th>最近测试</th><th>操作</th></tr></thead><tbody>
+    {% for email in ([mailbox] if mailbox else emails) %}
+    <tr>
+      <td>
+        <strong>{{ email.display_name }}</strong> <small>{{ email.email_address }}</small>
+        </td>
+      <td id="mailbox-test-{{ email.id }}" role="status">
+          {% if email.last_tested_at %}
+          {{ {'ok':'连接成功','auth_failed':'授权失败','timeout':'连接超时','unreachable':'服务器不可达','config_error':'配置错误'}.get(email.health_status, '连接异常') }} · {{ email.last_tested_at|bj_time }}
+          {% else %}未测试{% endif %}
+        </td>
+      <td><button type="button" class="btn btn-sm btn-outline" data-mailbox-test="{{ email.id }}" aria-describedby="mailbox-test-{{ email.id }}">连通性测试</button></td>
+    </tr>
+    {% endfor %}
+    </tbody></table></div>
+  </details>
+  {% endif %}
+  <form id="module-permissions" data-module="{{ module }}"{% if mailbox %} data-mailbox-id="{{ mailbox.id }}"{% endif %} data-endpoint="{{ url_for('member_batch_meeting_access' if is_meeting else 'bulk_permissions') }}">
+    {% if not is_meeting and not mailbox %}<fieldset class="section-box"><legend>选择邮箱</legend><div class="module-email-options">{% for email in emails %}<label><input type="checkbox" name="email_ids" value="{{ email.id }}"> {{ email.display_name }} <small>{{ email.email_address }}</small></label>{% else %}<p>{% if current_user.is_system_admin %}尚无可管理的邮箱，请先在“邮箱配置与授权码”中添加。{% else %}当前团队暂未分配可管理的共享邮箱，请联系系统管理员配置后授权使用。{% endif %}</p>{% endfor %}</div></fieldset>{% endif %}
+    <div class="module-actions admin-bulk-actions"><button class="btn btn-sm btn-outline" type="button" id="module-select-page">全选本页</button><button class="btn btn-sm btn-outline" type="button" id="module-clear-page">清空选择</button><span id="module-selected" aria-live="polite">已选 0 人</span>
+      <button class="btn btn-sm" type="submit" name="operation" value="grant">{{ '预览开启预约' if is_meeting else '预览邮箱授权' }}</button><button class="btn btn-sm btn-outline" type="submit" name="operation" value="revoke">{{ '预览撤销预约' if is_meeting else '预览撤销授权' }}</button>
+    </div>
+    <p id="module-result" role="status" aria-live="polite"></p>
+    {% if not is_meeting %}<ul id="mail-failed-rows" hidden></ul>
+    <button type="button" class="btn btn-sm btn-outline" id="retry-mail-plan" hidden>重新预览失败项</button>
+    {% endif %}
+    <section id="mail-plan" class="section-box" hidden aria-labelledby="mail-plan-title">
+      <h3 id="mail-plan-title" tabindex="-1">核对{{ '会议' if is_meeting else '邮箱' }}权限变更</h3>
+      <p id="mail-plan-summary"></p>
+      <ul id="mail-plan-rows"></ul>
+      <button type="button" class="btn btn-sm" id="confirm-mail-plan">确认保存</button>
+    </section>
+    <div class="table-wrap"><table class="admin-table"><thead><tr><th>选择</th><th>成员</th><th>所属团队</th><th>账号状态</th>{% if is_meeting %}<th>允许预约会议</th>{% else %}<th>可使用的邮箱</th>{% endif %}</tr></thead><tbody>
+    {% for user in users %}
+    <tr data-user-row="{{ user.id }}">
+      <td>{% if (is_meeting and user.is_admin) or (mailbox and mailbox.owner_admin_id == user.id) %}—{% else %}<input type="checkbox" name="user_ids" value="{{ user.id }}" aria-label="选择 {{ user.display_name or user.username }}">{% endif %}</td>
+      <td><strong>{{ user.display_name or user.note or user.username }}</strong><div class="hint">{{ user.username }}{% if user.is_admin %} · 管理员{% endif %}</div></td>
+      <td>{{ user.effective_team_label }}</td>
+      <td>{{ '正常' if user.is_active else '已停用' }}</td>
+      {% if is_meeting %}
+      <td data-booking-state>{{ '管理员默认允许' if user.is_admin else ('允许' if booking_access.get(user.id, False) else '未允许') }}</td>
+      {% else %}
+      {% set allowed = user.allowed_emails|map(attribute='id')|list %}
+      <td data-mail-access>
+        {% if mailbox %}
+        {{ '邮箱归属人' if mailbox.owner_admin_id == user.id else ('已授权' if mailbox.id in allowed else '未授权') }}
+        {% else %}
+        {% for email in emails if email.id in allowed or email.owner_admin_id == user.id %}
+        <span class="module-email-label">{{ email.display_name }}</span>
+        {% else %}<span class="hint">无本范围内邮箱</span>{% endfor %}
+        {% endif %}
+      </td>
+      {% endif %}
+    </tr>
+    {% else %}<tr><td colspan="5">没有符合条件的成员。</td></tr>{% endfor %}</tbody></table></div>
+  </form>
+  <nav class="module-actions" aria-label="成员分页"><span>共 {{ pagination.total }} 人，每页 50 人</span>{% if pagination.has_prev %}<a class="btn btn-sm btn-outline" href="{{ url_for('module_management', module=module, q=search, mailbox_id=mailbox.id if mailbox else none, mail_access=mail_access, page=pagination.prev_num) }}">上一页</a>{% endif %}{% if pagination.has_next %}<a class="btn btn-sm btn-outline" href="{{ url_for('module_management', module=module, q=search, mailbox_id=mailbox.id if mailbox else none, mail_access=mail_access, page=pagination.next_num) }}">下一页</a>{% endif %}</nav>
+</div>
+<dialog id="member-new-dialog" class="member-preview" aria-labelledby="member-new-dialog-title">
+  <div class="section-heading-row" style="margin-bottom:10px">
+    <h2 id="member-new-dialog-title" style="margin:0">新增成员与授权</h2>
+    <button type="button" class="btn btn-xs btn-outline" data-close-member-modal>关闭</button>
+  </div>
+  {% with form_id='member-modal-form', is_modal=true, emails=modal_emails, admins=modal_admins, default_booking=is_meeting, values=none %}
+    {% include '_member_new_form.html' %}
+  {% endwith %}
+</dialog>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='mailbox-test.js') }}" defer></script><script src="{{ url_for('static', filename='module-management.js', v=7) }}" defer></script><script src="{{ url_for('static', filename='member-new-modal.js', v=1) }}" defer></script>{% endblock %}

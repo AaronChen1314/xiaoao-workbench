@@ -1,0 +1,132 @@
+{% extends 'base.html' %}
+{% block title %}全平台操作审计 · 小奥工作台{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css', v=7) }}">{% endblock %}
+{% block content %}
+<main class="glass-panel module-panel">
+  <div class="module-page-head">
+    <div>
+      <h1>全平台操作审计</h1>
+      <p class="hint">仅系统管理员可查询全平台业务操作记录；日志自动脱敏并按策略保留（默认 {{ retention_days }} 天、最多 {{ max_rows }} 条）。</p>
+    </div>
+    <div class="module-page-cta" style="display:flex;gap:8px;flex-wrap:wrap">
+      <a class="btn btn-sm btn-outline" href="{{ url_for('export_logs') }}">导出完整 CSV</a>
+      <a class="btn btn-sm btn-outline" href="{{ url_for('system_center.team_audit') }}">团队审计简表</a>
+    </div>
+  </div>
+  {% set admin_section = 'audit' %}{% include 'admin_section_nav.html' %}
+
+  <section class="filter-card" aria-label="审计日志筛选">
+    <form method="GET" class="memo-filters member-filters">
+      <label>操作用户
+        <input name="user" class="form-control" value="{{ filters.user }}" maxlength="80" placeholder="账号、姓名或备注">
+      </label>
+      <label>功能模块
+        <select name="module" class="form-control">
+          <option value="">全部模块</option>
+          {% for key, label in module_labels.items() %}
+          <option value="{{ key }}" {% if filters.module == key %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>操作类型
+        <select name="action" class="form-control">
+          <option value="">全部类型</option>
+          {% for act in action_options %}
+          <option value="{{ act }}" {% if filters.action == act %}selected{% endif %}>{{ audit_action_label(act) }}（{{ act }}）</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>执行结果
+        <select name="status" class="form-control">
+          <option value="">全部结果</option>
+          {% for st in status_options %}
+          <option value="{{ st }}" {% if filters.status == st %}selected{% endif %}>{{ {'success':'成功','failed':'失败','error':'失败','not_found':'未找到','warning':'警告','info':'信息','partial':'部分成功'}.get(st, st) }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>操作对象/说明
+        <input name="q" class="form-control" value="{{ filters.q }}" maxlength="120" placeholder="对象或说明关键词">
+      </label>
+      <label>开始日期
+        <input type="date" name="start_date" class="form-control" value="{{ filters.start_date }}">
+      </label>
+      <label>结束日期
+        <input type="date" name="end_date" class="form-control" value="{{ filters.end_date }}">
+      </label>
+      <label>每页条数
+        <select name="per_page" class="form-control">
+          {% for size in [20, 30, 50, 100] %}
+          <option value="{{ size }}" {% if per_page == size %}selected{% endif %}>{{ size }} 条</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit" class="btn btn-sm">查询</button>
+      <a class="btn btn-sm btn-outline" href="{{ url_for('admin_audit_logs') }}">重置</a>
+    </form>
+  </section>
+
+  <section class="member-table-card">
+    <div class="member-batch-bar">
+      <div class="member-total-count">共 {{ pagination.total }} 条记录 · 第 {{ pagination.page }} / {{ pagination.pages or 1 }} 页</div>
+    </div>
+    <div class="table-wrap">
+      <table class="admin-table">
+        <thead>
+          <tr>
+            <th>操作时间（北京时间）</th>
+            <th>用户身份</th>
+            <th>功能模块</th>
+            <th>操作类型</th>
+            <th>操作对象</th>
+            <th>执行结果</th>
+            <th>说明</th>
+            <th>IP</th>
+          </tr>
+        </thead>
+        <tbody>
+        {% for log in logs %}
+          <tr>
+            <td class="cell-muted" style="white-space:nowrap;" data-label="操作时间">{{ log.requested_at|bj_time('%Y-%m-%d %H:%M:%S') }}</td>
+            <td data-label="用户身份">
+              {% if log.user %}
+              <div class="user-identity compact">
+                <strong>{{ log.user.display_name or log.user.username }}</strong>
+                <span>{{ log.user.username }} · {{ format_role_label(log.user) }}</span>
+              </div>
+              {% else %}
+              <span class="muted-text">匿名 / 系统</span>
+              {% endif %}
+            </td>
+            <td data-label="功能模块"><span class="tag">{{ audit_module_label(log.module, log.action) }}</span></td>
+            <td data-label="操作类型">{{ audit_action_label(log.action) }}</td>
+            <td class="cell-secondary" data-label="操作对象">{{ log.target_object or (log.email_config.display_name if log.email_config else '-') }}</td>
+            <td data-label="执行结果">
+              {% if log.status == 'success' %}
+              <span class="badge badge-admin">成功</span>
+              {% elif log.status in ['info', 'inferred'] %}
+              <span class="badge">信息</span>
+              {% elif log.status in ['not_found', 'warning', 'partial'] %}
+              <span class="badge badge-warn">{{ {'not_found':'未找到','warning':'警告','partial':'部分成功'}.get(log.status, log.status) }}</span>
+              {% else %}
+              <span class="badge badge-danger">失败（{{ log.status }}）</span>
+              {% endif %}
+            </td>
+            <td class="cell-muted" data-label="说明">{{ log.message or '-' }}</td>
+            <td class="cell-muted" data-label="IP">{{ log.ip_address or '-' }}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="8">当前筛选条件下暂无审计记录。</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if pagination.pages > 1 %}
+    <nav class="module-actions member-pagination" aria-label="审计日志分页">
+      <span>第 {{ pagination.page }} / {{ pagination.pages }} 页</span>
+      {% if pagination.has_prev %}<a class="btn btn-sm btn-outline" href="{{ url_for('admin_audit_logs', page=pagination.prev_num, per_page=per_page, **filters) }}">上一页</a>{% endif %}
+      {% if pagination.has_next %}<a class="btn btn-sm btn-outline" href="{{ url_for('admin_audit_logs', page=pagination.next_num, per_page=per_page, **filters) }}">下一页</a>{% endif %}
+    </nav>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

@@ -1,0 +1,18 @@
+{
+  "id": "qq-meeting-assistant",
+  "name": "QQ Meeting Assistant",
+  "description": "Personal secretary for QQ: Tencent Meeting, memos, reminders, daily agenda and weather.",
+  "activation": { "onStartup": true },
+  "requiresPlugins": ["openclaw-qqbot"],
+  "extensions": ["./index.mjs"],
+  "skills": ["./skills/meeting-assistant"],
+  "contracts": { "tools": ["qq_meeting_assistant"], "gatewayMethodDispatch": ["qq.meeting.send"] },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "baseUrl": { "type": "string", "description": "Website base URL" },
+      "allowPrivateHttp": { "type": "boolean", "default": false, "description": "Permit HTTP only on a private container network" }
+    }
+  }
+}

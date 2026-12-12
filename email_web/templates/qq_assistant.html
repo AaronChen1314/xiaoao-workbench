@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+{% block title %}QQ 会议助手管理{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css', v=3) }}">
+<style>
+  .qq-assistant-form {display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;align-items:end}
+  .qq-assistant-form label {display:flex;flex-direction:column;gap:6px;color:var(--site-text,#1d1d1f);font-size:13px}
+  .qq-assistant-form .qq-wide {grid-column:1/-1}
+  .qq-assistant-form .form-control {width:100%;box-sizing:border-box}
+  .qq-tools {display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+  .qq-status {min-height:24px;margin:12px 0;color:var(--site-text,#1d1d1f)}
+  .qq-status[data-kind="error"] {color:var(--site-danger,#b42318)}
+  .qq-status[data-kind="success"] {color:var(--site-success,#087443)}
+  .qq-assistant-table td {overflow-wrap:anywhere;max-width:340px;vertical-align:top}
+  .qq-assistant-table .qq-row-actions {display:flex;flex-wrap:wrap;gap:6px}
+  .qq-muted {font-size:12px;color:var(--site-muted,#59616e)}
+</style>
+{% endblock %}
+{% block content %}
+<div class="glass-panel module-panel admin-panel" id="qq-assistant-admin">
+  <div class="admin-heading">
+    <div><h2>QQ 会议助手</h2><p>授权团队成员使用同一个机器人，并维护会议通知通讯录。</p></div>
+    <span class="admin-heading-badge">{{ '已启用' if qq_assistant_enabled else '已关闭' }}</span>
+  </div>
+  {% if config.MODULE_MANAGEMENT_ENABLED %}{% set admin_section = 'qq' %}{% include 'admin_section_nav.html' %}{% endif %}
+  <p class="hint">预约信息明确时，可按当前设置直接提交；修改和取消会议需在 QQ 回复“确认”，无需确认码。只想看草稿时可说“先预览”。关闭 QQ 助手不影响网站预约。</p>
+  <div class="qq-tools"><a class="btn btn-sm" href="{{ url_for('module_management', module='meetings') if config.MODULE_MANAGEMENT_ENABLED else url_for('admin') }}">返回会议管理</a>{% if current_user.is_system_admin %}<a class="btn btn-sm" href="/admin/assistant-hub">统一管理看板</a>{% endif %}<button class="btn btn-sm" type="button" id="qq-refresh">刷新记录</button></div>
+  <p id="qq-admin-status" class="qq-status" role="status" aria-live="polite"></p>
+  <p id="qq-admin-summary" class="hint"></p>
+  <p id="qq-worker-status" class="hint" role="status"></p>
+
+  <section class="section-box">
+    <h3>QQ 用户授权</h3>
+    <p class="hint">核对网站用户与 QQ 身份后，点击一次即可批准并同步通讯录，沿用网站原有会议权限。QQ OpenID 必须来自机器人可信消息，它与 QQ 号码不同。</p>
+    <form id="qq-binding-form" class="qq-assistant-form">
+      <label>网站用户<select name="user_id" class="form-control" required><option value="">请选择</option>{% for user in users %}<option value="{{ user.id }}">{{ user.display_name or user.username }}（{{ user.username }}）</option>{% endfor %}</select></label>
+      <input name="account_id" type="hidden" value="default">
+      <label>QQ OpenID<input name="qq_openid" class="form-control" maxlength="255" required autocomplete="off" spellcheck="false"></label>
+      <label>审核状态<select name="status" class="form-control"><option value="active">通过审核并授权</option><option value="pending">等待审核</option></select></label>
+      <label><span><input name="sync_contact" type="checkbox" checked> 同时同步通讯录（保留已有姓名、邮箱及停用状态）</span></label>
+      <div><button class="btn btn-sm" type="submit">核验并保存授权</button></div>
+      <details class="qq-wide"><summary>高级：多个机器人账号</summary><p class="hint">通常使用 default；更换前请核对可信消息来源。</p><input id="qq-binding-account" class="form-control" maxlength="80" value="default" aria-label="机器人账号"></details>
+    </form>
+    <div class="table-wrap" style="margin-top:18px"><table class="admin-table qq-assistant-table"><thead><tr><th>网站用户</th><th>机器人账号</th><th>QQ OpenID</th><th>状态</th><th>最近交互</th><th>操作</th></tr></thead><tbody id="qq-binding-rows"><tr><td colspan="6">正在读取…</td></tr></tbody></table></div>
+  </section>
+
+  <section class="section-box">
+    <h3>团队通讯录</h3>
+    <p class="hint">支持姓名、邮箱和 QQ OpenID 映射。同名联系人会让用户逐项选择。仅填写邮箱也可接收备用会议通知。</p>
+    <form id="qq-contact-form" class="qq-assistant-form">
+      <input name="id" type="hidden">
+      {% if current_user.is_system_admin %}
+      <label>所属团队<select name="scope_admin_id" class="form-control" required><option value="">请选择团队管理员</option>{% for user in users if user.is_admin %}<option value="{{ user.id }}">{{ user.display_name or user.username }}（{{ user.username }}）</option>{% endfor %}</select></label>
+      {% endif %}
+      <label>姓名<input name="name" class="form-control" maxlength="120" required autocomplete="off"></label>
+      <label>通知邮箱<input name="email" class="form-control" type="email" maxlength="255" autocomplete="off"></label>
+      <label>QQ 机器人账号<input name="account_id" class="form-control" value="default" maxlength="80" required autocomplete="off"></label>
+      <label>QQ OpenID（可选）<input name="qq_openid" class="form-control" maxlength="255" autocomplete="off" spellcheck="false"></label>
+      <label>关联网站用户<select name="user_id" class="form-control"><option value="">外部联系人</option>{% for user in users %}<option value="{{ user.id }}">{{ user.display_name or user.username }}（{{ user.username }}）</option>{% endfor %}</select></label>
+      <details class="qq-wide" id="qq-contact-advanced"><summary>高级：腾讯会议原生受邀人</summary><label>腾讯会议 OpenID（可选）<input name="tmeet_openid" class="form-control" maxlength="255" autocomplete="off" spellcheck="false"></label></details>
+      <label>联系人状态<select name="is_active" class="form-control"><option value="true">可用</option><option value="false">停用</option></select></label>
+      <div class="qq-tools"><button class="btn btn-sm" type="submit" id="qq-contact-submit">添加联系人</button><button class="btn btn-sm" type="button" id="qq-contact-reset" hidden>退出编辑</button></div>
+    </form>
+    <p class="hint">原生受邀成员功能需先实际验证个人专业版权限。未验证时，通过 QQ 和邮件发送会议链接即可使用。</p>
+    <div class="table-wrap" style="margin-top:18px"><table class="admin-table qq-assistant-table"><thead><tr><th>姓名</th><th>邮箱</th><th>QQ OpenID</th><th>关联用户 / 团队</th><th>状态</th><th>操作</th></tr></thead><tbody id="qq-contact-rows"><tr><td colspan="6">正在读取…</td></tr></tbody></table></div>
+  </section>
+
+  <section class="section-box">
+    <h3>通知发送记录</h3>
+    <p class="hint">这里区分排队、发送成功、失败重试和待核实状态。平台响应成功代表接受发送；真实 QQ 收件和语音功能仍需双账号验收。</p>
+    <div class="table-wrap"><table class="admin-table qq-assistant-table"><thead><tr><th>会议 / 版本</th><th>收件人</th><th>事件</th><th>状态</th><th>计划时间</th><th>尝试 / 错误</th><th>邮件备用通知</th></tr></thead><tbody id="qq-notification-rows"><tr><td colspan="7">正在读取…</td></tr></tbody></table></div>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='qq_assistant.js') }}?v=2" defer></script>{% endblock %}

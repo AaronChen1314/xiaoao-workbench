@@ -1,0 +1,18 @@
+BEGIN;
+SET LOCAL lock_timeout='5s';
+ALTER TABLE secretary_memos ADD COLUMN IF NOT EXISTS repeat_json TEXT NULL;
+ALTER TABLE secretary_memos ADD COLUMN IF NOT EXISTS repeat_next_at TIMESTAMP NULL;
+ALTER TABLE secretary_memos ADD COLUMN IF NOT EXISTS repeat_parent_id INTEGER NULL REFERENCES secretary_memos(id) ON DELETE CASCADE;
+ALTER TABLE secretary_memos ADD COLUMN IF NOT EXISTS repeat_occurrence_at TIMESTAMP NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_secretary_repeat_occurrence ON secretary_memos(repeat_parent_id,repeat_occurrence_at);
+CREATE INDEX IF NOT EXISTS ix_secretary_repeat_next ON secretary_memos(repeat_next_at);
+ALTER TABLE secretary_preferences ADD COLUMN IF NOT EXISTS quiet_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE secretary_preferences ADD COLUMN IF NOT EXISTS quiet_start VARCHAR(5) NOT NULL DEFAULT '22:00';
+ALTER TABLE secretary_preferences ADD COLUMN IF NOT EXISTS quiet_end VARCHAR(5) NOT NULL DEFAULT '07:00';
+ALTER TABLE secretary_preferences ADD COLUMN IF NOT EXISTS work_hours_only BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE secretary_preferences ADD COLUMN IF NOT EXISTS work_start VARCHAR(5) NOT NULL DEFAULT '09:00';
+ALTER TABLE secretary_preferences ADD COLUMN IF NOT EXISTS work_end VARCHAR(5) NOT NULL DEFAULT '18:00';
+ALTER TABLE secretary_preferences ADD COLUMN IF NOT EXISTS work_days VARCHAR(20) NOT NULL DEFAULT '0,1,2,3,4';
+ALTER TABLE secretary_preferences ADD COLUMN IF NOT EXISTS notification_interval_minutes INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE secretary_preferences ADD COLUMN IF NOT EXISTS notification_not_before TIMESTAMP NULL;
+COMMIT;

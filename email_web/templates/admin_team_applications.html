@@ -1,0 +1,101 @@
+{% extends 'base.html' %}
+{% block title %}团队申请审核 · 小奥工作台{% endblock %}
+{% block content %}
+<main class="glass-panel admin-panel">
+  {% if approval %}
+  <h1>确认通过团队管理员申请</h1>
+  <dl>
+    <dt>申请人</dt>
+    <dd>{{ approval.user.display_name or approval.user.username }}（{{ approval.user.username }}）</dd>
+    <dt>团队</dt>
+    <dd>{{ approval.requested_team_name }}</dd>
+    <dt>角色变化</dt>
+    <dd>通过后，申请人将成为该团队的管理员。</dd>
+  </dl>
+  <form method="post" action="{{ url_for('admin_team_applications') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="application_id" value="{{ approval.id }}">
+    <input type="hidden" name="action" value="approve">
+    <input type="hidden" name="approval_token" value="{{ approval_token }}">
+    <button class="btn" type="submit">确认通过</button>
+    <a class="btn btn-outline" href="{{ url_for('admin_team_applications') }}">返回审核列表</a>
+  </form>
+  {% else %}
+  <div class="admin-heading">
+    <div>
+      <h1>团队管理员申请审核</h1>
+      <p class="hint">以下申请包含申请人保密填写的「学院」与「所属导师」信息，仅系统管理员可见。</p>
+    </div>
+    <span class="badge">待审核：{{ pending_count }}</span>
+  </div>
+  {% set admin_section = 'applications' %}{% include 'admin_section_nav.html' %}
+
+  <div class="module-links" style="margin: 12px 0;">
+    <a class="btn btn-xs {{ '' if status_filter == 'pending' else 'btn-outline' }}" href="{{ url_for('admin_team_applications', status='pending') }}">待审核</a>
+    <a class="btn btn-xs {{ '' if status_filter == 'approved' else 'btn-outline' }}" href="{{ url_for('admin_team_applications', status='approved') }}">已通过</a>
+    <a class="btn btn-xs {{ '' if status_filter == 'rejected' else 'btn-outline' }}" href="{{ url_for('admin_team_applications', status='rejected') }}">已驳回</a>
+    <a class="btn btn-xs {{ '' if status_filter == 'all' else 'btn-outline' }}" href="{{ url_for('admin_team_applications', status='all') }}">全部</a>
+  </div>
+
+  <div class="table-wrap">
+    <table class="admin-table">
+      <thead>
+        <tr>
+          <th>账号 / 姓名</th>
+          <th>申请团队</th>
+          <th>学院（保密）</th>
+          <th>导师（保密）</th>
+          <th>联系 QQ</th>
+          <th>状态</th>
+          <th>提交时间</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in applications %}
+        <tr>
+          <td data-label="账号">{{ row.user.username }}<br><small>{{ row.user.display_name or '-' }}</small></td>
+          <td data-label="团队"><strong>{{ row.requested_team_name }}</strong>{% if row.resubmit_count %}<br><small>重提 {{ row.resubmit_count }} 次</small>{% endif %}</td>
+          <td data-label="学院">{{ row.college }}</td>
+          <td data-label="导师">{{ row.advisor }}</td>
+          <td data-label="QQ">{{ row.contact_qq or '-' }}</td>
+          <td data-label="状态">
+            {% if row.status == 'pending' %}<span class="badge badge-warn">待审核</span>
+            {% elif row.status == 'approved' %}<span class="badge badge-admin">已通过</span>
+            {% else %}<span class="badge badge-danger">已驳回</span><br><small>{{ row.reject_reason }}</small>{% endif %}
+          </td>
+          <td data-label="提交时间">{{ row.created_at|bj_time('%m-%d %H:%M') }}</td>
+          <td data-label="操作" class="action-cell">
+            {% if row.status == 'pending' %}
+            <div class="action-cell-inner">
+              <form method="POST" action="{{ url_for('admin_team_applications') }}" class="inline-action-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="application_id" value="{{ row.id }}">
+                <input type="hidden" name="action" value="preview_approve">
+                <button type="submit" class="btn btn-xs">核对并通过</button>
+              </form>
+              <details>
+                <summary class="btn btn-xs btn-outline">驳回</summary>
+                <form method="POST" action="{{ url_for('admin_team_applications') }}" style="margin-top:6px;display:grid;gap:6px;min-width:200px;">
+                  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                  <input type="hidden" name="application_id" value="{{ row.id }}">
+                  <input type="hidden" name="action" value="reject">
+                  <input name="reject_reason" class="form-control" required maxlength="300" placeholder="填写驳回原因">
+                  <button type="submit" class="btn btn-xs btn-danger">确认驳回</button>
+                </form>
+              </details>
+            </div>
+            {% else %}
+            <span class="hint">{{ row.reviewed_at|bj_time('%m-%d %H:%M') if row.reviewed_at else '已处理' }}</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8">暂无匹配的团队申请记录。</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</main>
+{% endblock %}
