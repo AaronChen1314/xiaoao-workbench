@@ -25,6 +25,12 @@
   .wh-card h2 { margin: 0 0 4px; font-size: 17px; color: var(--site-accent, #086ad4); }
   .wh-card p { margin: 0; font-size: 13.5px; color: var(--site-muted, #667085); line-height: 1.5; }
   .wh-card-cta { font-size: 13px; font-weight: 600; color: var(--site-accent, #086ad4); }
+  .wh-setup { margin-bottom: 24px; }
+  .wh-setup h2 { margin: 0 0 12px; font-size: 18px; }
+  .wh-setup .wh-card h3 { margin: 0 0 4px; font-size: 15px; }
+  .wh-card:focus-visible { outline: 2px solid var(--site-accent, #086ad4); outline-offset: 3px; }
+  @media(max-width: 540px) { .wh-wrap { padding: 18px; } .wh-grid { grid-template-columns: minmax(0, 1fr); } }
+  @media(prefers-reduced-motion: reduce) { .wh-card { transition: none; } .wh-card:hover { transform: none; } }
 </style>
 {% endblock %}
 {% block content %}
@@ -33,6 +39,33 @@
     <h1>欢迎来到小奥工作台</h1>
     <p>{{ current_user.display_name or current_user.username }}</p>
   </div>
+  {% if current_user.is_system_admin and config.XIAOAO_WINDOWS_LOCAL %}
+  <section class="wh-setup" aria-labelledby="wh-setup-title">
+    <h2 id="wh-setup-title">接入服务</h2>
+    <div class="wh-grid">
+      <a class="wh-card" href="{{ url_for('admin_panel', panel='mail/settings') }}">
+        <div><h3>邮箱</h3><p>添加邮箱授权码并测试连接。</p></div>
+        <span class="wh-card-cta">管理邮箱 →</span>
+      </a>
+      {% if config.TENCENT_MEETING_ENABLED %}
+      <a class="wh-card" href="{{ url_for('module_management', module='meetings') }}">
+        <div><h3>腾讯会议</h3><p>查看会议授权和成员权限。</p></div>
+        <span class="wh-card-cta">管理会议 →</span>
+      </a>
+      {% else %}
+      <article class="wh-card"><div><h3>腾讯会议</h3><p>尚未启用会议服务。</p></div></article>
+      {% endif %}
+      {% if config.QQ_ASSISTANT_ENABLED %}
+      <a class="wh-card" href="{{ url_for('qq_assistant_admin_page') }}">
+        <div><h3>QQ 小奥同学</h3><p>查看网关健康状态和成员绑定。</p></div>
+        <span class="wh-card-cta">管理 QQ 助手 →</span>
+      </a>
+      {% else %}
+      <article class="wh-card"><div><h3>QQ 小奥同学</h3><p>尚未启用 QQ 网关。</p></div></article>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
   {% if next_step %}
   <section class="wh-card wh-next" aria-label="下一步">
     <div><h2>{{ next_step.title }}</h2><p>{{ next_step.detail }}</p></div>

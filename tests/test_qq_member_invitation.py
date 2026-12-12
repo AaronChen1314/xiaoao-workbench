@@ -4,6 +4,9 @@ import os
 import secrets
 import time
 import unittest
+from datetime import datetime, timezone
+from email.message import EmailMessage
+from email.utils import format_datetime
 from unittest.mock import patch
 
 with patch.dict(os.environ, {
@@ -18,6 +21,45 @@ with patch.dict(os.environ, {
 
 
 class QQMemberInvitationTest(unittest.TestCase):
+    def test_mail_extraction_and_revocation_with_pop_transport(self):
+        app.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
+        client = app.test_client()
+        with app.app_context():
+            admin = models.User.query.filter_by(role="system_admin").one()
+            member = models.User(username="mail-member", role="user", parent_admin_id=admin.id)
+            member.set_password("test-only-password")
+            mailbox = models.EmailConfig(display_name="Mail fixture", email_address="mail-fixture@example.com",
+                                        owner_admin_id=admin.id, pop_host="mail.example.com")
+            mailbox.set_auth_code("test-only-authorization")
+            member.allowed_emails.append(mailbox)
+            models.db.session.add(member)
+            models.db.session.commit()
+            member_id, identity, mailbox_id = member.id, member.get_id(), mailbox.id
+
+        with client.session_transaction() as session:
+            session["_user_id"] = identity
+            session["_fresh"] = True
+        message = EmailMessage()
+        message["From"] = "OpenAI <sample@example.com>"
+        message["Subject"] = "ChatGPT verification"
+        message["Date"] = format_datetime(datetime.now(timezone.utc))
+        message.set_content("Verification code: 357286")
+        with patch("core.extractor.poplib.POP3_SSL") as connect:
+            mailbox_connection = connect.return_value
+            mailbox_connection.stat.return_value = (1, 100)
+            mailbox_connection.retr.return_value = (b"+OK", message.as_bytes().splitlines(), 100)
+            result = client.post("/api/fetch_code", json={"email_id": mailbox_id})
+            self.assertEqual(result.status_code, 200, result.json)
+            self.assertEqual(result.json["code"], "357286")
+            mailbox_connection.pass_.assert_called_once_with("test-only-authorization")
+            mailbox_connection.close.assert_called_once_with()
+            with app.app_context():
+                stored_member = models.db.session.get(models.User, member_id)
+                stored_member.allowed_emails.clear()
+                models.db.session.commit()
+            self.assertEqual(client.post("/api/fetch_code", json={"email_id": mailbox_id}).status_code, 403)
+            connect.assert_called_once()
+
     def test_only_matching_claimant_can_activate_an_invitation(self):
         environment = patch.dict(os.environ, {"OPENCLAW_MEETING_SHARED_SECRET": secrets.token_urlsafe(32)})
         environment.start()

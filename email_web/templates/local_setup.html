@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>初始化 · 小奥工作台</title>
+  <link rel="icon" href="{{ url_for('favicon_ico') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/local-setup.css') }}">
+  <script src="{{ url_for('static', filename='js/local-setup.js') }}" defer></script>
+</head>
+<body>
+  <main class="setup-layout">
+    <section class="setup-intro" aria-labelledby="setup-brand">
+      <img src="{{ url_for('favicon_ico') }}" width="42" height="42" alt="">
+      <p id="setup-brand" class="setup-brand">小奥工作台</p>
+      <h1>开始使用小奥</h1>
+      <p class="setup-lede">把邮件验证码、腾讯会议和 QQ 助手放在同一个工作台。</p>
+      <ul>
+        <li><strong>邮件获取</strong>连接自己的邮箱</li>
+        <li><strong>腾讯会议</strong>按需完成会议授权</li>
+        <li><strong>小奥同学</strong>连接自己的 QQ 机器人</li>
+      </ul>
+    </section>
+    <section class="setup-form" aria-labelledby="setup-heading">
+      <h2 id="setup-heading">创建管理员</h2>
+      <p>登录账号为 <strong>{{ username }}</strong>。设置密码后，即可进入工作台。</p>
+      {% if error %}<p class="setup-error" role="alert">{{ error }}</p>{% endif %}
+      <p id="setup-instructions" class="setup-error" hidden>请从 Windows 启动器打开此页面。</p>
+      <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="setup_token" id="setup-token">
+        <input type="text" autocomplete="username" name="username" value="{{ username }}" hidden>
+        <label for="setup-password">管理员密码</label>
+        <input id="setup-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required aria-describedby="password-help">
+        <small id="password-help">至少 12 个字符</small>
+        <label for="setup-confirmation">确认密码</label>
+        <input id="setup-confirmation" name="confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required>
+        <button id="setup-submit" type="submit" disabled>创建管理员</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

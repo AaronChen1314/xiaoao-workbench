@@ -2426,6 +2426,8 @@ def seed_from_config():
     if User.query.first() is None:
         password = os.environ.get("BOOTSTRAP_SYSTEM_ADMIN_PASSWORD", "")
         if not password:
+            if os.environ.get("XIAOAO_LOCAL_SETUP_TOKEN"):
+                return
             raise RuntimeError(
                 "BOOTSTRAP_SYSTEM_ADMIN_PASSWORD must be set before bootstrapping an empty database"
             )

@@ -5260,6 +5260,9 @@ register_assistant_admin(app, globals())
 from registration_onboarding import register as register_onboarding
 register_onboarding(app, limiter)
 
+from local_setup import register as register_local_setup
+register_local_setup(app, limiter)
+
 @app.before_request
 def disable_legacy_admin_provisioning():
     if request.endpoint in {
