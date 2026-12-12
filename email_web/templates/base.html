@@ -45,7 +45,6 @@
           <a href="{{ url_for('account') }}">个人中心</a>
           {% if can_open_xiaoao_secretary() %}<a href="{{ url_for('secretary_center.page', entry='xiaoao') }}">个人秘书</a>{% endif %}
           {% if current_user.is_admin %}<a href="{{ url_for('module_members') if config.MODULE_MANAGEMENT_ENABLED else url_for('admin') }}" class="nav-admin">{{ '管理工作台' if config.MODULE_MANAGEMENT_ENABLED else '管理后台' }}</a>{% endif %}
-          {% if current_user.is_system_admin %}<a href="{{ url_for('register') }}">新增管理员</a>{% endif %}
           {% if config.CODEX_INVITE_ENABLED and current_user.is_system_admin %}<a href="{{ url_for('codex_invite.workbench') }}">邀请助手</a>{% endif %}
           <form method="post" action="{{ url_for('logout') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

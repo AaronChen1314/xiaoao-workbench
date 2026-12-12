@@ -13,4 +13,4 @@ description: Deploy or resume deployment of the XiaoAo workbench portable Window
 4. 把需要用户操作的内容留在工作台或平台的授权界面。首次部署由用户设置应用管理员密码，按需配置邮箱授权码、QQ 和模型凭据，或完成腾讯会议的 OAuth。不要要求用户把密钥贴进对话、命令行或日志。用户完成后从现有状态续跑。使用已有的连接检查和状态页确认各模块，区分网页已启动、外部账号已授权和真实业务已验证。连接检查可自动执行，真实建会、发送通知和发邀请按用户授权办理。
 5. 返回本机入口及模块状态。一句话未指定团队网络访问时，使用本机入口。管理员可以先在本机验收普通成员角色。只有用户提出从其他电脑访问时，才按发行包支持的方式配置并检查网络可达性。
 
-便携 ZIP 约定见 [release.md](references/release.md)。当前尚无登记的公开正式发布源。
+便携 ZIP 约定见 [release.md](references/release.md)。正式包只从 [小奥工作台正式发布页](https://github.com/AaronChen1314/xiaoao-workbench/releases) 获取。没有对应的正式 ZIP 和校验值时，报告尚未发布。

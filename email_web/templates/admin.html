@@ -130,25 +130,6 @@
       <div class="user-import-inline"><div><h4>批量导入普通用户</h4><p class="hint">下载模板后按示例填写：姓名“张三”、账号“12345678”、支持访问邮箱“member@example.com”。多个邮箱请使用中文顿号“、”分隔，也支持逗号或分号。</p><p class="hint">重复账号会跳过，不覆盖已有数据；单次最多 1000 行。</p></div><div class="user-import-actions"><a class="btn btn-xs" href="{{ url_for('user_import_template') }}">下载 CSV 模板</a><form method="POST" action="{{ url_for('admin') }}" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="import_users">{% if current_user.is_system_admin %}<select name="parent_admin_id" class="form-control" required><option value="">所属管理员</option>{% for admin in admins %}<option value="{{ admin.id }}">{{ admin.display_name or admin.username }}</option>{% endfor %}</select>{% endif %}<input type="file" name="user_file" accept=".csv,.xlsx" required><button class="btn btn-sm" type="submit">导入用户</button></form></div></div>
     </div>
 
-    {% if current_user.is_system_admin %}
-    <div class="section-box">
-      <h3>新增管理员</h3>
-      <form method="POST" action="{{ url_for('admin') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <input type="hidden" name="action" value="add_admin">
-        <div class="form-row">
-          <div class="form-group"><label>管理员账号</label><input name="username" class="form-control" required></div>
-          <div class="form-group"><label>姓名备注</label><input name="display_name" class="form-control" placeholder="例如：雷雨"></div>
-        </div>
-        <div class="form-row">
-          <div class="form-group"><label>初始密码（必填）</label><div class="password-field"><input type="password" name="password" class="form-control" required autocomplete="new-password"><button type="button" class="password-toggle" aria-label="显示密码">◎</button></div></div>
-          <div class="form-group"><label>再次输入密码（必填）</label><div class="password-field"><input type="password" name="confirm_password" class="form-control" required autocomplete="new-password"><button type="button" class="password-toggle" aria-label="显示密码">◎</button></div></div>
-        </div>
-        <div class="form-group"><label>说明</label><input name="note" class="form-control"></div>
-        <button class="btn btn-sm" type="submit">新增管理员</button>
-      </form>
-    </div>
-    {% endif %}
 
     <div class="section-box" id="bulk-permission-section">
       <div class="section-heading-row">

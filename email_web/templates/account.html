@@ -168,22 +168,6 @@
     </div>
   </details>
 
-  <section class="section-box" id="account-upgrade-team" style="margin-top:14px;">
-    <h3>创建新团队 / 申请成为团队管理员</h3>
-    {% if latest_application and latest_application.status == 'pending' %}
-    <p class="hint">你提交的团队「{{ latest_application.requested_team_name }}」升级申请正在审核中，加急可联系。</p>
-    {% else %}
-    <p class="hint">所填学院与所属导师信息<strong>严格保密、绝不公开</strong>，仅作平台内部统计使用。</p>
-    <form id="upgrade-team-form">
-      <div class="form-group"><label for="up-team">团队名称</label><input id="up-team" class="form-control" required maxlength="120" placeholder="团队名称"></div>
-      <div class="form-group"><label for="up-college">所属学院（保密）</label><input id="up-college" class="form-control" required maxlength="120" placeholder="所属学院"></div>
-      <div class="form-group"><label for="up-advisor">所属导师（保密）</label><input id="up-advisor" class="form-control" required maxlength="120" placeholder="所属导师"></div>
-      <button type="submit" class="btn btn-sm btn-outline">提交升级申请</button>
-      <p id="upgrade-team-msg" class="hint" role="status" hidden></p>
-    </form>
-    {% endif %}
-  </section>
-
   <section class="section-box" id="account-devices" style="margin-top:14px;">
     <h3>登录设备管理</h3>
     <p class="hint" style="margin-bottom:0;">最近登录 IP：{{ account_user.last_ip or '-' }} · 设备：{{ account_user.last_device or '-' }} <a href="{{ url_for('user_history', user_id=account_user.id) }}" style="margin-left:8px;">查看完整历史 →</a></p>
@@ -367,15 +351,6 @@
     if (res.ok) location.reload();
   });
 
-  document.getElementById('upgrade-team-form')?.addEventListener('submit', async e => {
-    e.preventDefault();
-    const res = await postJson('/api/personal/upgrade-team-admin', {
-      requested_team_name: document.getElementById('up-team').value,
-      college: document.getElementById('up-college').value,
-      advisor: document.getElementById('up-advisor').value,
-    });
-    showMsg('upgrade-team-msg', res.ok, res.data.message || res.data.error);
-  });
 })();
 </script>
 {% endif %}

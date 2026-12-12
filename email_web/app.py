@@ -5260,6 +5260,18 @@ register_assistant_admin(app, globals())
 from registration_onboarding import register as register_onboarding
 register_onboarding(app, limiter)
 
+@app.before_request
+def disable_legacy_admin_provisioning():
+    if request.endpoint in {
+        "register", "team_admin_invitations", "team_admin_accept", "team_handoff",
+        "team_admin_onboarding_seen", "api_personal_upgrade_team_admin", "admin_team_applications",
+        "member_organization",
+    }:
+        abort(404)
+    if request.method == "POST" and request.form.get("action") == "add_admin":
+        abort(404)
+
+
 _start_inline_meeting_worker()
 
 if __name__ == "__main__":

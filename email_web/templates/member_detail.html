@@ -56,7 +56,6 @@
   <nav class="module-actions" aria-label="成员相关操作">
     {% if can_edit %}<a class="btn btn-sm btn-outline" href="{{ url_for('member_permission_templates', user_id=target.id) }}">应用权限模板</a>{% endif %}
     {% if target.role == 'user' %}<a class="btn btn-sm btn-outline" href="{{ url_for('user_history', user_id=target.id) }}">使用记录</a>{% endif %}
-    {% if current_user.is_system_admin and config.get('MEMBER_ORGANIZATION_ENABLED', True) %}<a class="btn btn-sm btn-outline" href="{{ url_for('member_organization', user_id=target.id) }}">角色与团队</a>{% endif %}
     <a class="btn btn-sm btn-outline" href="{{ url_for('module_management', module='mail', q=target.username) }}">邮箱权限</a>
     <a class="btn btn-sm btn-outline" href="{{ url_for('module_management', module='meetings', q=target.username) }}">会议权限</a>
   </nav>

@@ -410,6 +410,25 @@ class QQUserBinding(db.Model):
     )
 
 
+class QQMemberInvitation(db.Model):
+    __tablename__ = "qq_member_invitations"
+
+    id = db.Column(db.Integer, primary_key=True)
+    qq_number = db.Column(db.String(12), unique=True, nullable=False)
+    display_name = db.Column(db.String(120), nullable=False)
+    token_hash = db.Column(db.String(64), unique=True, nullable=False)
+    account_id = db.Column(db.String(80), nullable=False)
+    openid = db.Column(db.String(255))
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"))
+    expires_at = db.Column(db.DateTime, nullable=False)
+    activated_at = db.Column(db.DateTime)
+
+    __table_args__ = (
+        db.UniqueConstraint("account_id", "openid", name="uq_qq_invite_account_openid"),
+    )
+
+
 class MeetingContact(db.Model):
     """Team-scoped address book entry used by the assistant and notifications."""
     __tablename__ = "meeting_contacts"
@@ -792,6 +811,9 @@ class ExtractionRateWindow(db.Model):
 
 class User(UserMixin, db.Model):
     __tablename__ = "users"
+    __table_args__ = (
+        db.CheckConstraint("role IN ('system_admin', 'user')", name="ck_workbench_user_role"),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(80), unique=True, nullable=False, index=True)
@@ -862,11 +884,11 @@ class User(UserMixin, db.Model):
 
     @property
     def is_admin(self) -> bool:
-        return self.role in {"admin", "system_admin"} or self.username == SYSTEM_ADMIN_USERNAME
+        return self.role == "system_admin"
 
     @property
     def is_system_admin(self) -> bool:
-        return self.username == SYSTEM_ADMIN_USERNAME or self.role == "system_admin"
+        return self.is_admin
 
     def get_managed_users(self) -> list["User"]:
         if not self.is_admin:

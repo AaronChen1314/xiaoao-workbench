@@ -213,7 +213,29 @@
       if (data.ok) {
         conversationId = data.conversation_id || conversationId;
         appendMessages(data.messages || []);
-        renderPendingAction(data.pending_action || null);
+        if (data.invitation_url) {
+          const card = messagesEl.lastElementChild;
+          const copy = document.createElement("button");
+          copy.type = "button";
+          copy.className = "btn btn-sm";
+          copy.textContent = "复制专属邀请";
+          copy.addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(data.invitation_url);
+              setStatus("已复制，请私发给受邀人");
+            } catch {
+              const input = document.createElement("input");
+              input.readOnly = true;
+              input.value = data.invitation_url;
+              input.setAttribute("aria-label", "专属邀请链接");
+              copy.replaceWith(input);
+              input.select();
+            }
+          });
+          card.appendChild(copy);
+        } else {
+          renderPendingAction(data.pending_action || null);
+        }
         inputEl.value = "";
         setStatus("");
       } else {

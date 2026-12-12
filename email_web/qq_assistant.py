@@ -909,10 +909,10 @@ def handle_tool_request(body: dict, *, account_id: str, sender_id: str, session_
         raise QQAssistantError("INVALID_REQUEST", "请求必须是 JSON 对象")
     requested_action = str(body.get("tool", {}).get("action") or "").strip().lower() if isinstance(body.get("tool"), dict) else ""
     secretary_action = requested_action in {"agenda", "secretary_status", "secretary_settings", "weather_current", "memo_create", "memo_list", "memo_done", "memo_delete", "memo_update", "memo_archive", "memo_restore", "memo_reopen", "memo_batch"}
-    bind_action = requested_action in {"bind_code", "unbind_self"}
+    bind_action = requested_action in {"bind_code", "unbind_self", "member_greeting"}
     if not current_app.config.get('QQ_ASSISTANT_ENABLED') or (not _api['meeting_enabled']() and not secretary_action and not bind_action):
         raise QQAssistantError('QQ_ASSISTANT_DISABLED', 'QQ 助手或腾讯会议功能未启用', status=503)
-    if not current_app.testing and db.engine.dialect.name != 'postgresql':
+    if requested_action != "member_greeting" and not current_app.testing and db.engine.dialect.name != 'postgresql':
         raise QQAssistantError('POSTGRESQL_REQUIRED', 'QQ 助手的生产运行需要 PostgreSQL 持久化任务', status=503)
     event = body.get('event')
     body = body.get('tool')
@@ -927,6 +927,12 @@ def handle_tool_request(body: dict, *, account_id: str, sender_id: str, session_
     if not isinstance(event.get('text'), str) or len(event['text']) > 16000:
         raise QQAssistantError('INVALID_EVENT', '消息文本无效', status=400)
     action = str(body.get("action") or "").strip().lower()
+    if action == "member_greeting":
+        if event["text"].strip() != "你好":
+            raise QQAssistantError("INVALID_GREETING", "仅处理本人私聊发送的「你好」。", status=400)
+        from qq_member_invites import activate_greeting
+        message = activate_greeting(account_id, sender_id)
+        return {"handled": message is not None, "message": message}
     if action == "bind_code":
         from assistant_core import AssistantCoreError, redeem_qq_binding_code
         try:
@@ -1226,9 +1232,15 @@ def register(app, api):
         """Optional signed gateway event hook used for binding/health evidence."""
         if not app.config.get("QQ_ASSISTANT_ENABLED"):
             return jsonify(ok=False, error="QQ_ASSISTANT_DISABLED"), 404
-        body = request.get_json(silent=True) or {}
+        body = request.get_json(silent=True)
         try:
+            if not isinstance(body, dict) or (request.content_length or 0) > 65536:
+                raise QQAssistantError("INVALID_REQUEST", "请求内容无效或过大")
             account_id, sender_id, session_key = _request_identity(body)
+            if body.get("event_type") == "FRIEND_ADD":
+                from qq_member_invites import claim_friend_invitation
+                accepted = claim_friend_invitation(account_id, sender_id, body.get("callback_data"))
+                return jsonify(ok=True, accepted=accepted)
             binding = _binding(account_id, sender_id)
             _session(binding, session_key, body.get("message_id"))
             db.session.commit()

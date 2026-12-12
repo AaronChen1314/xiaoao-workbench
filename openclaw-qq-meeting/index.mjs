@@ -452,6 +452,14 @@ export default {
       if (identity.group) return { handled: true, text: "请私聊我管理会议。当前群聊尚未通过逐成员会话隔离验收。" };
       latest.set(key(identity), identity);
       persistIngressCache();
+      if (identity.event.text.trim() === "你好") {
+        try {
+          const response = await requestWebsite(identity, { action: "member_greeting" });
+          if (response?.handled) return { handled: true, text: response.message };
+        } catch {
+          api.logger.warn("qq_member_greeting_unavailable");
+        }
+      }
       const bindCommand = parseBindCommand(identity.event.text);
       if (bindCommand) {
         try {

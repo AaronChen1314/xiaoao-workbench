@@ -21,9 +21,6 @@
   {% include 'admin_section_nav.html' %}
   <div class="member-toolbar">
     <nav class="member-status-strip" aria-label="待处理事项">
-      {% if current_user.is_system_admin and pending_team_applications_count %}
-      <a class="status-chip" href="{{ url_for('admin_team_applications') }}">待审核团队 <span>{{ pending_team_applications_count }}</span></a>
-      {% endif %}
       {% if invite_teams or can_manage_invites %}<a class="status-chip" href="#{{ 'team-invite-card' if can_manage_invites else 'team-settings' }}">团队与邀请码</a>{% endif %}
       {% if pending_join_requests %}<a class="status-chip" href="#team-join-requests-card">待审核入队 (<span data-join-pending-count>{{ pending_join_requests|length }}</span>)</a>{% endif %}
       {% if not current_user.is_system_admin or pending_activation_count or status == 'activation' %}
@@ -40,18 +37,6 @@
     <div class="member-tool-actions">
       {% if can_manage_members %}
       <a class="btn btn-xs btn-outline" href="{{ url_for('member_batch_hub', **member_context) }}">批量管理与授权</a>
-      {% if current_user.is_system_admin %}
-      <details class="admin-disclosure member-more-actions">
-        <summary class="btn btn-xs btn-outline">更多操作</summary>
-        <div class="module-actions">
-      {% endif %}
-      {% if current_user.is_system_admin and handoff_available and config.TEAM_HANDOFF_ENABLED %}<a class="btn btn-xs btn-outline" href="{{ url_for('team_handoff') }}">团队交接</a>{% endif %}
-      <a class="btn btn-xs btn-outline" href="{{ url_for('admin_panel', panel='members/teams') }}">团队层级</a>
-      {% if current_user.is_system_admin %}
-          <a class="btn btn-xs btn-outline" href="{{ url_for('register') }}">新增管理员</a>
-        </div>
-      </details>
-      {% endif %}
       {% endif %}
     </div>
   </div>

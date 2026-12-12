@@ -6,17 +6,9 @@
 {% block content %}
 <div class="glass-panel auth-card" style="max-width: 520px;">
   <h2>注册小奥工作台</h2>
-  <p class="subtitle">可注册独立个人账号，或申请创建新团队（需系统管理员审核）。</p>
-
-  <div class="signup-tabs" role="tablist" aria-label="选择注册身份">
-    <button type="button" class="signup-tab-btn {{ 'is-active' if active_type == 'user' else '' }}" data-signup-type="user">普通用户注册</button>
-    <button type="button" class="signup-tab-btn {{ 'is-active' if active_type == 'team_admin' else '' }}" data-signup-type="team_admin">申请成为团队管理员</button>
-  </div>
-
-  <form method="POST" action="{{ url_for('signup', next=next_path) }}" id="signup-form">
+    <form method="POST" action="{{ url_for('signup', next=next_path) }}" id="signup-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="next" value="{{ next_path }}">
-    <input type="hidden" name="signup_type" id="signup-type-input" value="{{ active_type }}">
 
     <div class="form-group">
       <label for="signup-username">账号（登录用）</label>
@@ -44,28 +36,6 @@
       </div>
     </div>
 
-    <div id="team-admin-fields" {% if active_type != 'team_admin' %}hidden{% endif %}>
-      <div class="privacy-callout" role="note">
-        <strong>隐私声明：</strong>所填「学院」及「所属导师」信息将<strong>严格保密、绝不对外公开</strong>，仅作平台内部审核与统计使用。
-      </div>
-      <div class="form-group">
-        <label for="signup-team-name">申请创建的团队名称 <span aria-hidden="true">*</span></label>
-        <input id="signup-team-name" name="requested_team_name" class="form-control" maxlength="120" value="{{ form_values.get('requested_team_name', '') }}" placeholder="例如：光伏器件课题组" {% if active_type == 'team_admin' %}required{% endif %}>
-      </div>
-      <div class="form-group">
-        <label for="signup-college">所属学院 <span aria-hidden="true">*</span></label>
-        <input id="signup-college" name="college" class="form-control" maxlength="120" value="{{ form_values.get('college', '') }}" placeholder="请填写所在学院全称（严格保密）" {% if active_type == 'team_admin' %}required{% endif %}>
-      </div>
-      <div class="form-group">
-        <label for="signup-advisor">所属导师 <span aria-hidden="true">*</span></label>
-        <input id="signup-advisor" name="advisor" class="form-control" maxlength="120" value="{{ form_values.get('advisor', '') }}" placeholder="请填写指导教师姓名（严格保密）" {% if active_type == 'team_admin' %}required{% endif %}>
-      </div>
-      <div class="form-group">
-        <label for="signup-qq">联系 QQ（选填，便于加快审核对接）</label>
-        <input id="signup-qq" name="contact_qq" class="form-control" maxlength="40" value="{{ form_values.get('contact_qq', '') }}" placeholder="选填">
-      </div>
-    </div>
-
     <div class="form-group">
       <label for="signup-captcha">图形验证码</label>
       <div class="captcha-row">
@@ -74,7 +44,7 @@
       </div>
     </div>
 
-    <button type="submit" class="btn" id="signup-submit-btn">{{ '提交团队管理员申请' if active_type == 'team_admin' else '立即注册普通账号' }}</button>
+    <button type="submit" class="btn">注册普通用户</button>
   </form>
 
   <p class="hint" style="margin-top: 14px;">已有账号？<a href="{{ url_for('login', next=next_path) }}">返回登录</a></p>
@@ -84,22 +54,6 @@
 {% block scripts %}
 <script>
 (() => {
-  const tabs = document.querySelectorAll('[data-signup-type]');
-  const typeInput = document.getElementById('signup-type-input');
-  const teamBox = document.getElementById('team-admin-fields');
-  const submitBtn = document.getElementById('signup-submit-btn');
-  const requiredTeamInputs = ['signup-team-name', 'signup-college', 'signup-advisor'].map(id => document.getElementById(id));
-  tabs.forEach(tab => {
-    tab.addEventListener('click', () => {
-      const val = tab.dataset.signupType;
-      typeInput.value = val;
-      tabs.forEach(t => t.classList.toggle('is-active', t === tab));
-      const isTeam = val === 'team_admin';
-      teamBox.hidden = !isTeam;
-      requiredTeamInputs.forEach(inp => { if (inp) inp.required = isTeam; });
-      if (submitBtn) submitBtn.textContent = isTeam ? '提交团队管理员申请' : '立即注册普通账号';
-    });
-  });
   const captchaImg = document.getElementById('captcha-img');
   captchaImg?.addEventListener('click', () => {
     captchaImg.src = '{{ url_for("signup_captcha_svg") }}?t=' + Date.now();

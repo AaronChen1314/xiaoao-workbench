@@ -566,6 +566,22 @@ def register(app, api: dict):
         text = str(data.get("message") or "").strip()
         if not text or len(text) > 4000:
             return jsonify(ok=False, error="INVALID_MESSAGE", message="请输入 1 至 4000 字的消息内容。"), 400
+        from qq_member_invites import InvitationError, issue_invitation, parse_invite_command
+        invite = parse_invite_command(text)
+        if invite:
+            if not current_user.is_system_admin:
+                return jsonify(ok=False, message="只有管理员可以邀请新成员。"), 403
+            if not current_app.config.get("QQ_ASSISTANT_ENABLED"):
+                return jsonify(ok=False, message="请先启用 QQ 小奥同学。"), 503
+            try:
+                link = issue_invitation(current_user, *invite)
+            except InvitationError as exc:
+                db.session.rollback()
+                return jsonify(ok=False, message=str(exc)), exc.status
+            # An invitation is a bearer link. Keep it out of persisted chat and model history.
+            return jsonify(ok=True, invitation_url=link, messages=[
+                {"role": "assistant", "content": "专属邀请已生成。请私发给该成员，对方通过链接添加机器人后发送「你好」。"},
+            ])
         client_request_id = str(data.get("client_request_id") or "").strip()[:128] or None
         raw_conv_id = data.get("conversation_id")
         conv_id = int(raw_conv_id) if str(raw_conv_id or "").isdigit() else None

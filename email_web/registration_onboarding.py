@@ -467,9 +467,7 @@ def register(app, limiter):
             return redirect(url_for("account"))
 
         next_path = _safe_next(request.args.get("next") or request.form.get("next"))
-        active_type = (request.args.get("type") or request.form.get("signup_type") or "user").strip()
-        if active_type not in {"user", "team_admin"}:
-            active_type = "user"
+        active_type = "user"
         form_values = {}
 
         if request.method == "POST":
