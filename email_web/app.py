@@ -5275,4 +5275,4 @@ def disable_legacy_admin_provisioning():
 _start_inline_meeting_worker()
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", debug=os.environ.get("FLASK_DEBUG", "false").lower() == "true", port=5000)
+    app.run(host="127.0.0.1", port=49707, debug=False)
