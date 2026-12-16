@@ -8,7 +8,7 @@
 
 ## 仓库与当前状态
 
-- GitHub 发布仓库为 `AaronChen1314/xiaoao-workbench`，当前为私有。当前发布工作副本是原工作区下的 `deliverables/xiaoao-workbench-release`。上游在线业务与其单独维护。
+- GitHub 发布仓库为 `AaronChen1314/xiaoao-workbench`，当前为公开仓库。当前发布工作副本是原工作区下的 `deliverables/xiaoao-workbench-release`。上游在线业务与其单独维护。
 - 截至 2026-12-12，内部 ZIP 已用包内 Python 跑通本机启动、创建管理员、登录、配置网页模型、模拟对话和重启保留设置。邮件和 QQ 绑定已有隔离测试。真实 POP3、腾讯会议和 QQ 仍需用独立测试账号验收。
 - 便携启动器显式使用本机 SQLite，包里包含工作台和 QQ 桥接源码。仍待落实正式包内的会议 CLI 运行方式、Windows OAuth 状态隔离、QQ 网关和 PostgreSQL 持久任务运行方式。保持这些问题在发布检查清单中。 [GitHub 仓库](https://github.com/AaronChen1314/xiaoao-workbench)
 
