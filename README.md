@@ -16,7 +16,7 @@
 
 ## 发布进度
 
-当前为私有筹备仓库。内部 Windows x64 ZIP 已通过浏览器测试，可用包内 Python 启动、创建管理员、登录和重启复用数据库。数据默认保存在 `%LOCALAPPDATA%\XiaoAoWorkbench\data`。正式发布时提供对应的源码标签、一个便携 ZIP 及其 SHA-256。
+源码和部署文档已公开。正式 Windows 便携包尚未发布，GitHub 的源码 ZIP 不含便携运行时。内部 Windows x64 ZIP 已通过浏览器测试，可用包内 Python 启动、创建管理员、登录和重启复用数据库。数据默认保存在 `%LOCALAPPDATA%\XiaoAoWorkbench\data`。正式发布时提供对应的源码标签、一个便携 ZIP 及其 SHA-256。
 
 内部 ZIP 用 `python deploy/windows/build_portable.py <输出文件.zip>` 构建。解压后运行 `Start-XiaoAo.cmd`，工作台默认只监听 `127.0.0.1:49707`。Agent 可从 `/health/windows` 确认进程是否已就绪以及还需不需要创建管理员。首次创建管理员时，从启动器打开带一次性令牌的页面。
 
