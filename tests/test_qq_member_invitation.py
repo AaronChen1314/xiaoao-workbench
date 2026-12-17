@@ -25,6 +25,14 @@ with patch.dict(os.environ, {
 
 
 class QQMemberInvitationTest(unittest.TestCase):
+    def test_template_routes(self):
+        import re
+        for name in app.jinja_env.list_templates():
+            app.jinja_env.get_template(name)
+            source = app.jinja_env.loader.get_source(app.jinja_env, name)[0]
+            for endpoint in re.findall(r"""url_for\(['"]([^'"]+)""", source):
+                self.assertIn(endpoint, app.view_functions, name)
+
     def test_portable_scope_and_private_reminders(self):
         with app.app_context():
             admin = models.User.query.filter_by(role="system_admin").one()

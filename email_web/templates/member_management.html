@@ -538,7 +538,6 @@
     const requested = JSON.parse(card.dataset.requested || '{"permissions":[],"email_ids":[]}');
     const fields = card.querySelector('.jr-fields');
     const meeting = card.querySelector('.jr-meeting');
-    const quota = card.querySelector('.jr-quota');
     const preview = card.querySelector('.jr-preview');
     const approve = card.querySelector('.jr-approve-btn');
     const reject = card.querySelector('.jr-reject-btn');
@@ -597,7 +596,6 @@
     }
 
     approve?.addEventListener('click', () => {
-      if (quota && !quota.reportValidity()) return;
       const permissions = new Set(requested.permissions);
       const emailIds = Array.from(card.querySelectorAll('.jr-email:checked'), el => Number(el.value));
       if (!emailIds.length) {

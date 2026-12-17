@@ -10,7 +10,6 @@
       {% elif request.args.get('members_back') == '1' and panel_group == 'mail' %}<a href="{{ member_return() }}">← 成员与团队</a>
       {% elif panel_group == 'mail' %}<a href="{{ url_for('module_management',module='mail') }}">← 邮件管理</a>
       {% elif panel_group == 'members' %}<a href="{{ url_for('module_members') }}">← 成员与团队</a>
-      {% elif current_user.is_system_admin and config.SYSTEM_STATUS_ENABLED %}<a href="{{ url_for('system_center.page') }}">← 系统运维</a>
       {% else %}<a href="{{ url_for('module_members') }}">← 管理工作台</a>{% endif %}
       <h2>{{ panel_title }}{% if focused_user %} · {{ focused_user.display_name or focused_user.username }}{% endif %}</h2>
     </div>
@@ -33,7 +32,7 @@
     <span class="admin-heading-badge">{{ current_user.display_name or current_user.username }}</span>
   </div>
 
-  {% if config.MODULE_MANAGEMENT_ENABLED %}<nav class="admin-tabs" aria-label="业务管理"><a class="tab-btn" href="{{ url_for('module_members') }}">成员与团队</a><a class="tab-btn" href="{{ url_for('module_member_new') }}">新增成员与授权</a><a class="tab-btn" href="{{ url_for('module_management', module='mail') }}">邮件管理</a><a class="tab-btn" href="{{ url_for('module_management', module='meetings') }}">会议管理</a>{% if can_open_xiaoao_secretary() %}<a class="tab-btn" href="{{ url_for('secretary_center.page', entry='xiaoao') }}">我的个人秘书</a>{% endif %}{% if current_user.is_system_admin and config.SYSTEM_STATUS_ENABLED %}<a class="tab-btn" href="{{ url_for('system_center.page') }}">系统运维</a>{% endif %}</nav>{% endif %}
+  {% if config.MODULE_MANAGEMENT_ENABLED %}<nav class="admin-tabs" aria-label="业务管理"><a class="tab-btn" href="{{ url_for('module_members') }}">成员与团队</a><a class="tab-btn" href="{{ url_for('module_member_new') }}">新增成员与授权</a><a class="tab-btn" href="{{ url_for('module_management', module='mail') }}">邮件管理</a><a class="tab-btn" href="{{ url_for('module_management', module='meetings') }}">会议管理</a>{% if can_open_xiaoao_secretary() %}<a class="tab-btn" href="{{ url_for('secretary_center.page', entry='xiaoao') }}">我的个人秘书</a>{% endif %}</nav>{% endif %}
   <div class="admin-tabs">
     <a class="tab-btn" href="{{ url_for('meeting_overview') }}">会议总览与记录</a>
     <a class="tab-btn" href="{{ url_for('admin_meeting_notifications') }}">会议通知</a>
