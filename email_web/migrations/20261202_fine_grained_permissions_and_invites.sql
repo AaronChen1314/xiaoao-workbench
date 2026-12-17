@@ -41,8 +41,6 @@ SELECT u.id, k.permission_key,
            WHEN k.permission_key IN ('team.overview.view', 'team.invites.manage', 'team.resources.manage') THEN FALSE
            WHEN k.permission_key IN ('meeting.calendar.view', 'meeting.book.use', 'meeting.series.use')
                 THEN COALESCE((SELECT ma.enabled FROM meeting_access ma WHERE ma.user_id = u.id LIMIT 1), FALSE)
-           WHEN k.permission_key = 'formula.recognize.use'
-                THEN (u.formula_daily_limit IS NULL OR u.formula_daily_limit > 0)
            ELSE TRUE
        END,
        'legacy_backfill',
@@ -56,12 +54,8 @@ CROSS JOIN (
         ('meeting.calendar.view'),
         ('meeting.book.use'),
         ('meeting.series.use'),
-        ('ai_hub.view'),
-        ('formula.recognize.use'),
-        ('formula.history.use'),
         ('secretary.use'),
         ('qq.assistant.use'),
-        ('research.auth_tools.use'),
         ('team.overview.view'),
         ('team.invites.manage'),
         ('team.resources.manage')

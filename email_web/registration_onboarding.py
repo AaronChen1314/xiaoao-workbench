@@ -521,6 +521,8 @@ def register(app, limiter):
                 )
                 user.set_password(password)
                 db.session.add(user)
+                from push_policy import onboard_reminders
+                onboard_reminders(user)
                 db.session.flush()
 
                 if active_type == "team_admin":
@@ -1093,6 +1095,25 @@ def register(app, limiter):
 
     def _parse_invite_permissions(data: dict, team: Team, *, actor_is_system_admin: bool):
         team_emails = team_accessible_email_map(team)
+        if "invite_access" in data:
+            access = data["invite_access"]
+            if (not isinstance(access, dict) or set(access) != {"mail", "meeting"}
+                    or any(type(v) is not bool for v in access.values()) or not any(access.values())):
+                raise ValueError("请至少选择邮箱权限或腾讯会议权限中的一项。")
+            from meeting_scope import can_manage_team, additional_membership
+            keys, ids = [], set()
+            if access["mail"]:
+                keys.extend(["mail.mailbox.view", "mail.code.use"])
+                ids = set(team_emails)
+                if not can_manage_team(current_user, team):
+                    membership = additional_membership(current_user, team)
+                    ids.intersection_update(parse_invite_permissions_json(membership.permissions_json)["email_ids"]
+                                            if membership else [m.id for m in current_user.allowed_emails])
+                if not ids:
+                    raise ValueError("暂无可授权的团队邮箱，请先配置邮箱或取消勾选邮箱权限。")
+            if access["meeting"]:
+                keys.extend(["meeting.calendar.view", "meeting.book.use"])
+            data = dict(permissions=keys, email_ids=sorted(ids), formula_daily_limit=0, preset_key="custom")
         preset_key = (data.get("preset_key") or ("custom" if "permissions" in data else "basic")).strip()
         preset = PERMISSION_PRESETS.get(preset_key, {})
         raw_perms = data.get("permissions")
@@ -1530,8 +1551,8 @@ def register(app, limiter):
     @app.post("/api/personal/mail")
     @login_required
     def api_personal_mail_save():
-        if not current_user.is_independent_user:
-            return jsonify(ok=False, error="仅独立普通用户可绑定个人邮箱；团队成员请由团队管理员分配邮箱。"), 403
+        if current_user.team_id and not current_user.is_system_admin:
+            return jsonify(ok=False, error="团队成员的通知邮箱由本人设置或团队管理员分配。"), 403
         data = request.get_json(silent=True) or {}
         email_address, email_err = normalize_email_input(data.get("email_address") or "")
         if email_err:
@@ -1694,6 +1715,8 @@ def register(app, limiter):
             membership.permissions_json = json.dumps(payload, ensure_ascii=False)
         else:
             target.team_id = team.id
+            from push_policy import onboard_reminders
+            onboard_reminders(target)
             target.parent_admin_id = team.primary_admin_id
             target.registration_source = "team_invited"
             target.joined_via_invite_id = invite.id if invite else None
@@ -1713,7 +1736,7 @@ def register(app, limiter):
             .order_by(MeetingCredential.is_enabled.desc(), MeetingCredential.is_default.desc(), MeetingCredential.id.asc())
             .first()
         )
-            if cred and not db.session.get(MeetingCredentialGrant, (cred.id, target.id)):
+            if cred and cred.is_enabled and not db.session.get(MeetingCredentialGrant, (cred.id, target.id)):
                 db.session.add(MeetingCredentialGrant(credential_id=cred.id, user_id=target.id))
 
     def _build_invite_preview(raw_code: str):
@@ -1797,6 +1820,10 @@ def register(app, limiter):
 
         now = datetime.utcnow()
         code_hash = TeamInviteCode.hash_code(raw_code)
+        from meeting_auth import _lock_account_binding
+        from meeting_binding import join_choice
+        from werkzeug.exceptions import Conflict
+        _lock_account_binding()
         invite_team_id = db.session.query(TeamInviteCode.team_id).filter_by(code_hash=code_hash).scalar()
         team = Team.query.filter_by(id=invite_team_id, status="active").with_for_update().first() if invite_team_id else None
         invite = TeamInviteCode.query.filter_by(code_hash=code_hash).with_for_update().first()
@@ -1826,12 +1853,30 @@ def register(app, limiter):
             parsed = _limit_invite_payload(parsed, team, invite.created_by)
         mode = invite.approval_mode or "direct"
 
+        target = User.query.populate_existing().filter_by(id=current_user.id).with_for_update().first()
+        if not target or not target.is_active or target.is_admin or teams_for(target).filter_by(id=team.id).first():
+            db.session.rollback()
+            return jsonify(ok=False, error="账号状态已变化，请刷新。"), 409
+        try:
+            choice, prompt = join_choice(target, team, data)
+        except Conflict as exc:
+            db.session.rollback()
+            return jsonify(ok=False, error=exc.description), 409
+        if prompt:
+            db.session.rollback()
+            return jsonify(ok=False, binding_prompt=prompt, error="请先确认个人会议账号的处理方式。"), 409
+
         if mode == "direct":
             target = User.query.filter_by(id=current_user.id).with_for_update().first()
             if not target or target.is_admin or teams_for(target).filter_by(id=team.id).first():
                 db.session.rollback()
                 return jsonify(ok=False, error="当前账号状态已变更，请刷新后重试。"), 409
-            _assign_invite_membership(target, team, parsed, invite)
+            try:
+                current_app.extensions["meeting_join_choice"](target, team, choice)
+                _assign_invite_membership(target, team, parsed, invite)
+            except Conflict as exc:
+                db.session.rollback()
+                return jsonify(ok=False, error=exc.description), 409
             invite.used_count = int(invite.used_count or 0) + 1
             invite.updated_at = now
             LogManager.add_log(
@@ -1875,7 +1920,7 @@ def register(app, limiter):
             team_id=team.id,
             invite_code_id=invite.id,
             invite_label_snapshot=invite.label or "默认邀请码",
-            requested_permissions_json=json.dumps(parsed, ensure_ascii=False),
+            requested_permissions_json=json.dumps({**parsed, "_meeting_choice": choice}, ensure_ascii=False),
             requested_mail=req_mail,
             requested_meeting=req_meeting,
             requested_shared=req_shared,
@@ -1961,6 +2006,9 @@ def register(app, limiter):
     @app.post("/api/team-join-requests/<int:req_id>/review")
     @login_required
     def api_team_join_request_review(req_id: int):
+        from meeting_auth import _lock_account_binding
+        from werkzeug.exceptions import Conflict
+        _lock_account_binding()
         join_req = db.session.get(TeamJoinRequest, req_id)
         if not join_req:
             return jsonify(ok=False, error="入队申请不存在。"), 404
@@ -2121,7 +2169,14 @@ def register(app, limiter):
             inv.used_count = int(inv.used_count or 0) + 1
             inv.updated_at = now
 
-        _assign_invite_membership(target, team, final_payload, inv)
+        # Only the applicant's stored choice may affect a personal binding.
+        choice = json.loads(join_req.requested_permissions_json or "{}").get("_meeting_choice")
+        try:
+            current_app.extensions["meeting_join_choice"](target, team, choice)
+            _assign_invite_membership(target, team, final_payload, inv)
+        except Conflict as exc:
+            db.session.rollback()
+            return jsonify(ok=False, error=exc.description), 409
         final_set = set(final_payload.get("permissions") or [])
         join_req.status = "approved"
         join_req.approved_mail = "mail.code.use" in final_set and bool(final_payload.get("email_ids"))

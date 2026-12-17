@@ -75,7 +75,7 @@
       <select class="form-control" id="permission-template" name="template">
         {% for key, label in templates.items() %}<option value="{{ key }}" {% if kind == key %}selected{% endif %}>{{ label }}</option>{% endfor %}
       </select>
-      <p class="hint">「邮件与会议」授予所选邮箱并开启会议预约；「仅会议」保留会议预约并移除可管理邮箱；「科研工具」关闭会议预约并移除可管理邮箱。</p>
+      <p class="hint">「邮件与会议」授予所选邮箱并开启会议预约；「仅会议」保留会议预约并移除可管理邮箱；「关闭邮件与会议」关闭会议预约并移除可管理邮箱。</p>
       <details class="section-box" {% if kind == 'mail_meeting' %}open{% endif %}>
         <summary>「邮件与会议」模板使用的邮箱</summary>
         <div class="module-email-options">

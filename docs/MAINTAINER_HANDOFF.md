@@ -69,3 +69,9 @@ python tests/windows_browser_smoke.py --root .\xiaoao-workbench-windows-test
 ```
 
 最终 ZIP 需用 Windows 标准账户复测 Agent 从校验到启动，并通过用户手册中的真实邮件、客户端建会与取消、QQ 邀请与「你好」配对，以及普通用户权限验证。检查源码标签与 ZIP 的 SHA-256 对应关系后，再公开发布。 [Windows 部署手册](WINDOWS_DEPLOYMENT.md)
+
+## 2026-12-17 开源版同步记录
+
+- 迁移 r4 成员抽屉、团队邮件筛选和会议管理标签。网页请求使用 `/admin/members/<id>/panel`，旧接口共用同一处理函数。若弹窗报错，先核对返回状态、Content-Type 和登录状态，再检查 `module_management.py` 与 `templates/member_management.html`。多团队不混查，单个团队可自动选中。
+- 智能秘书从 `secretary_web.py` 聚合日程，`secretary_repeats.py` 处理重复范围，个人邮箱由 `personal_email_service.py` 维护。团队会议通知依赖 `meeting_notice.py` 和 `notice_dispatch.py`。旧数据库需保留数据目录和加密密钥，升级前备份。内部字段 system_admin 表示部署管理员，禁止恢复第三角色和平台运维入口。
+- 从 Git 克隆后使用 `deploy/windows/install_source.py`。若应用控制阻止 SQLAlchemy 的原生扩展，确认构建器使用已锁定摘要的官方纯 Python wheel。禁止关闭安全策略。调试包执行 `python tests/windows_browser_smoke.py --root <解压目录>`，覆盖成员新增、抽屉保存并刷新、秘书切换、邮箱、会议管理和重启。真实平台验收仍按部署手册独立执行。

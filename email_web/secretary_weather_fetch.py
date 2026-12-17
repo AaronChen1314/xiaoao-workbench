@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
+import time
 from zoneinfo import ZoneInfo
 
 import requests
@@ -91,7 +93,7 @@ def _read(payload, *, session_factory=requests.Session):
         if set(params)!={'name'} or not isinstance(params['name'],str) or not 2<=len(params['name'])<=160 or any(ord(c)<32 for c in params['name']):raise ValueError('WEATHER_INPUT')
         url='https://geocoding-api.open-meteo.com/v1/search'
         query={**params,'count':1,'language':'zh','format':'json'}
-    elif kind in {'daily','current'}:
+    elif kind in {'daily','current','air'}:
         if set(params)!={'latitude','longitude','timezone'}:raise ValueError('WEATHER_INPUT')
         for key,bound in (('latitude',90),('longitude',180)):
             value=params[key]
@@ -100,15 +102,20 @@ def _read(payload, *, session_factory=requests.Session):
         ZoneInfo(params['timezone'])
         url='https://api.open-meteo.com/v1/forecast'
         query={**params,'daily' if kind=='daily' else 'current':
-            'temperature_2m_max,temperature_2m_min,weather_code' if kind=='daily' else 'temperature_2m,apparent_temperature,weather_code',
-            'forecast_days':2 if kind=='daily' else 1}
+            'temperature_2m_max,temperature_2m_min,weather_code,apparent_temperature_min,apparent_temperature_max,precipitation_probability_max,wind_speed_10m_max,precipitation_sum' if kind=='daily' else 'temperature_2m,apparent_temperature,weather_code',
+            'forecast_days':8 if kind=='daily' else 1}
+        if kind=='daily':
+            query['hourly']='temperature_2m,weather_code,precipitation_probability,precipitation,wind_speed_10m'
+        if kind=='air':
+            url='https://air-quality-api.open-meteo.com/v1/air-quality'
+            query={**params,'hourly':'us_aqi','forecast_days':3}
     else:raise ValueError('WEATHER_INPUT')
     response=None
     with session_factory() as session:
         session.trust_env=False
         try:
             response=session.get(url,params=query,
-                stream=True,allow_redirects=False,timeout=(2,4))
+                stream=True,allow_redirects=False,timeout=(1,1) if kind=='air' else (2,4))
             retry=response.headers.get('Retry-After')
             if response.status_code>=300:
                 return {'status_code':response.status_code,'retry_after':retry if isinstance(retry,str) and len(retry)<=64 else None,'data':{}}
@@ -128,7 +135,25 @@ def main():
     try:
         raw=sys.stdin.buffer.read(4097)
         if len(raw)>4096:raise ValueError('WEATHER_INPUT_LIMIT')
-        result=_read(json.loads(raw))
+        payload=json.loads(raw)
+        # Optional air quality must not consume the weather request's deadline.
+        air = {}
+        def read_air():
+            try:
+                hourly = _read({**payload,'kind':'air'})['data']['hourly']
+                if isinstance(hourly,dict):
+                    air.update(hourly)
+            except (KeyError, ValueError, TypeError, requests.RequestException, OSError):
+                pass
+        if payload['kind']=='daily':
+            until = time.monotonic()+2
+            thread = threading.Thread(target=read_air,daemon=True)
+            thread.start()
+        result=_read(payload)
+        if payload['kind']=='daily' and result['status_code']==200:
+            thread.join(max(0,until-time.monotonic()))
+            if not thread.is_alive() and air:
+                result['data']['air']=air
     except requests.Timeout:result={'error':'timeout'}
     except requests.RequestException:result={'error':'network'}
     except Exception:result={'error':'invalid'}

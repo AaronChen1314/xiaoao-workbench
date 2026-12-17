@@ -24,7 +24,7 @@ APP_FOLDERS = {
 
 
 def is_app_file(file):
-    if file.as_posix() in {"README.md", "Start-XiaoAo.cmd", "deploy/windows/launch.py", "email_web/requirements.txt"}:
+    if file.as_posix() in {"email_web/static/districts.json", "email_web/static/area-license.txt", "README.md", "Start-XiaoAo.cmd", "deploy/windows/launch.py", "email_web/requirements.txt"}:
         return True
     if any(part.startswith(".") or part in {"instance", "__pycache__", "node_modules"} for part in file.parts):
         return False
@@ -69,6 +69,12 @@ def bundle_runtime(stage, archive, *, wheelhouse=None):
         requirements.append(line)
     # Windows does not provide the IANA timezone files used by zoneinfo.
     requirements.append("tzdata==2026.2")
+    # Use the official pure Python wheel on systems with application control.
+    wheel = "sqlalchemy-2.1.10-py3-none-any.whl"
+    digest = "36e0fa81c6913ea27d3d7785a9ee93e3d136563cb70b24b87286de3cd37cf12c"
+    source = ((wheelhouse / wheel).resolve().as_uri() if wheelhouse else
+              "https://files.pythonhosted.org/packages/1d/b2/f7d6a749946b0e032f322f2fa8088084717b5a1aa75432bd9496f2f58518/" + wheel)
+    requirements.append(f"SQLAlchemy @ {source}#sha256={digest}")
     req = stage.parent / "windows-requirements.txt"
     req.write_text("\n".join(requirements) + "\n", encoding="utf-8")
     command = [
@@ -79,6 +85,9 @@ def bundle_runtime(stage, archive, *, wheelhouse=None):
     if wheelhouse:
         command.extend(["--no-index", "--find-links", str(wheelhouse)])
     subprocess.run(command, check=True)
+    # pip records the local build path for direct wheel references.
+    for metadata in (runtime / "Lib" / "site-packages").glob("sqlalchemy-*.dist-info/direct_url.json"):
+        metadata.unlink()
     (runtime / "python313._pth").write_text(
         "python313.zip\n.\nLib\\site-packages\n", encoding="ascii",
     )

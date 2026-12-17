@@ -102,7 +102,9 @@ def delivery_after(pref, now, event, *, reserve=False):
     # Tests initiated by the user are immediate; daily reports keep their own
     # chosen times. Only memos use work hours and spacing. QQ meeting reminders
     # honor quiet hours; transactional invitations/cancellations stay immediate.
-    if event not in {'memo_reminder','morning_brief','weather_brief','meeting_reminder'}:return now
+    if event not in {'memo_reminder','morning_brief','weather_brief','meeting_reminder','weekly','monthly','overdue','deadline'}:return now
+    from push_policy import defer
+    now=defer(pref,now,event)
     candidate=window_after(pref,now,work=event=='memo_reminder')
     if pref and event=='memo_reminder' and pref.notification_interval_minutes:
         candidate=max(candidate,pref.notification_not_before or now)

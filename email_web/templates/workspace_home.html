@@ -93,13 +93,12 @@
       <span class="wh-card-cta">进入会议预约 →</span>
     </a>
     {% endif %}
-    <a class="wh-card" href="{{ url_for('ai_hub.page') }}">
-      <div>
-        <h2>AI 情报</h2>
-        <p>浏览每日 AI 动态与技术资讯。</p>
-      </div>
-      <span class="wh-card-cta">进入 AI 情报 →</span>
+    {% if config.get('WEB_ASSISTANT_ENABLED', True) and user_has_permission(current_user, 'assistant.web.use') %}
+    <a class="wh-card" href="{{ url_for('web_assistant.page') }}">
+      <div><h2>小奥同学</h2><p>网页对话、日程安排与 QQ 成员邀请。</p></div>
+      <span class="wh-card-cta">打开小奥同学 →</span>
     </a>
+    {% endif %}
     <a class="wh-card" href="{{ url_for('account') }}">
       <div>
         <h2>个人中心</h2>
@@ -117,7 +116,7 @@
     </a>
     {% endif %}
     {% if current_user.is_admin %}
-    <a class="wh-card" href="{{ url_for('module_members') if config.MODULE_MANAGEMENT_ENABLED else url_for('admin') }}">
+    <a class="wh-card" href="{{ url_for('management_home') if config.MODULE_MANAGEMENT_ENABLED else url_for('admin') }}">
       <div>
         <h2>管理工作台</h2>
         <p>管理团队成员、邀请码与使用权限。</p>

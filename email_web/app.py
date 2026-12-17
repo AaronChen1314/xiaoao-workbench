@@ -41,7 +41,6 @@ from core.extractor import fetch_latest_verification_code
 from fetch_guidance import attach_guidance
 from fetch_failure_alerts import deliver_pending_alerts, record_fetch_result, validate_alert_email
 from user_import import import_user_rows, read_user_rows
-from gateway import gateway_bp, gateway_chat_completions, gateway_models, is_gateway_operator
 from maintenance_status import (
     calculate_protection_health,
     github_login_url,
@@ -57,11 +56,6 @@ from models import (
     EmailConfig,
     FetchFailureAlertState,
     UserFetchFailureState,
-    GatewayAPIKey,
-    GatewayRateWindow,
-    GatewayRoute,
-    GatewayUpstream,
-    GatewayUsage,
     LogManager,
     MaintenanceRun,
     SYSTEM_ADMIN_USERNAME,
@@ -154,7 +148,7 @@ app.config["TEAM_ADMIN_INVITES_ENABLED"] = os.environ.get("TEAM_ADMIN_INVITES_EN
 app.config["TEAM_HANDOFF_ENABLED"] = os.environ.get("TEAM_HANDOFF_ENABLED", "false").lower() == "true"
 app.config["TEAM_HANDOFF_WRITES_ENABLED"] = os.environ.get("TEAM_HANDOFF_WRITES_ENABLED", "true").lower() == "true"
 app.config["PRIVATE_WORKBENCH_ORIGIN"] = os.environ.get("PRIVATE_WORKBENCH_ORIGIN", "")
-app.config["SYSTEM_STATUS_ENABLED"] = os.environ.get("SYSTEM_STATUS_ENABLED", "true").lower() == "true"
+app.config["SYSTEM_STATUS_ENABLED"] = False
 register_error_pages(app)
 app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=8)
 app.config["SESSION_REFRESH_EACH_REQUEST"] = False
@@ -169,8 +163,6 @@ if app.config["SESSION_COOKIE_SECURE"]:
     app.config["PREFERRED_URL_SCHEME"] = "https"
 init_app_database(app)
 csrf = CSRFProtect(app)
-csrf.exempt(gateway_models)
-csrf.exempt(gateway_chat_completions)
 
 login_manager = LoginManager()
 login_manager.init_app(app)
@@ -182,13 +174,8 @@ limiter = Limiter(
     default_limits=["500 per day", "100 per hour"],
     storage_uri=os.environ.get("RATELIMIT_STORAGE_URI", "memory://"),
 )
-app.register_blueprint(gateway_bp)
 from secretary_web import create_blueprint as create_secretary_blueprint
 app.register_blueprint(create_secretary_blueprint(limiter))
-from ai_hub_web import create_blueprint as create_ai_hub_blueprint
-app.register_blueprint(create_ai_hub_blueprint(limiter))
-from system_status import create_blueprint as create_system_status_blueprint
-app.register_blueprint(create_system_status_blueprint(limiter))
 
 from codex_invite import create_codex_invite_blueprint
 
@@ -242,12 +229,11 @@ def enforce_pending_team_admin_review():
         "service_worker_script",
         "signup_captcha_svg",
         "review_status",
-        "formula_service.site_session",
         "health_live",
         "health_ready",
         "meeting_ready",
         "health_version",
-    } or ep.startswith("ai_hub."):
+    }:
         return None
     if not current_user.is_authenticated:
         return None
@@ -264,7 +250,7 @@ def _should_skip_summary_cache_clear() -> bool:
     path = request.path or ""
     if path in {"/login", "/logout", "/api/formula/recognize", "/api/qqbot/events"}:
         return True
-    if path.startswith("/api/secretary/") or path.startswith("/gateway/"):
+    if path.startswith("/api/secretary/"):
         return True
     return False
 
@@ -515,8 +501,6 @@ def load_user(session_id):
     return user
 
 
-from formula_service import create_formula_blueprint
-app.register_blueprint(create_formula_blueprint(limiter))
 
 
 @app.context_processor
@@ -1436,24 +1420,16 @@ def login():
     invite_join = re.fullmatch(r'/join/TEAM-[A-Fa-f0-9]{8}', destination)
     meeting_edit = re.fullmatch(r'/meeting/bookings/[1-9][0-9]{0,18}/edit', destination)
     admin_section = destination.startswith('/admin/sections/') and destination.removeprefix('/admin/sections/') in ADMIN_SECTIONS
-    scoped_ai_hub = destination_path == '/ai-hub' and re.fullmatch(
-        r'(?:tab=(?:resets|selected|all|hot|leaderboard)(?:&product=(?:antigravity|codex))?|product=(?:antigravity|codex))',
-        destination_query,
-    )
-    if not scoped_dashboard and not scoped_ai_hub and not member_detail and not meeting_edit and not admin_section and not invite_join and destination not in {url_for('dashboard'), url_for('meeting_page'),
+    if not scoped_dashboard and not member_detail and not meeting_edit and not admin_section and not invite_join and destination not in {url_for('dashboard'), url_for('meeting_page'),
                            '/apps/file-receiver/dashboard', '/apps/file-receiver/meeting', '/',
-                           '/secretary', '/ai-hub', '/account', '/admin', '/admin/members', '/admin/audit-logs',
+                           '/secretary', '/account', '/admin', '/admin/members', '/admin/audit-logs',
                            '/admin/team-applications', '/onboarding/welcome', '/onboarding/team', '/onboarding/review-status',
                            '/system-status', '/system-status?view=failures',
                            '/admin/members/team-handoff',
                            '/admin/meeting-overview', '/admin/modules/mail', '/admin/modules/meetings', '/meeting/history', '/my-meetings',
                            '/admin/members/permission-templates',
                            '/admin/members/import',
-                           '/apps/formula/', '/apps/nk/', '/apps/optics/',
-                           '/apps/jv/', '/apps/solar/', '/apps/spectral/', '/apps/hadamard/',
-                           '/apps/perovskite-db/', '/apps/research-toolkit/',
-                           '/apps/drawing3d/', '/apps/drawing3d/perovskite/',
-                           '/apps/drawing3d/nanospheres/', '/apps/drawing3d/molecule/'}:
+                           '/admin/workspace', '/admin/team/meetings', '/secretary/reminders'}:
         destination = url_for('dashboard' if destination else 'index')
     username = (request.form.get("username") or "").strip()
     if request.method == "POST" and username and not browser_allows_login(username):
@@ -1852,7 +1828,7 @@ def meeting_enabled() -> bool:
     return bool(app.config.get("TENCENT_MEETING_ENABLED"))
 
 
-from meeting_scope import active_credential_for, active_team, availability as meeting_availability, booking_scope, can_book_with, can_manage_team, canonical_team_owners, credential_for, matches_booking, resource_granted, settings_id, team_credentials, team_permission, team_users, teams_for, usable
+from meeting_scope import team_account_selection, active_credential_for, active_team, availability as meeting_availability, booking_scope, can_book_with, can_manage_team, canonical_team_owners, credential_for, matches_booking, resource_granted, settings_id, team_credentials, team_permission, team_users, teams_for, usable
 
 
 def _cached_active_team(user: User):
@@ -1874,14 +1850,15 @@ def _cached_active_team(user: User):
     return cache[key]
 
 
-def _cached_credential_and_grant(user: User, team=None):
+def _cached_credential_and_grant(user: User, team=None, *, picker=False):
     if not user or not user.is_active:
-        return None, False
+        return (None, False, [], False) if picker else (None, False)
     if team is None:
         team = _cached_active_team(user)
     if not has_request_context():
         cred = credential_for(user)
-        return cred, resource_granted(user, cred)
+        granted = resource_granted(user, cred)
+        return (cred, granted, [cred] if granted else [], bool(cred)) if picker else (cred, granted)
     cache = getattr(request, "_meeting_cred_cache", None)
     if cache is None:
         cache = {}
@@ -1889,9 +1866,15 @@ def _cached_credential_and_grant(user: User, team=None):
     selected_cred_id = session.get("meeting_credential_id") if session.get("meeting_credential_user_id") == user.id else None
     key = (user.id, team.id if team else None, selected_cred_id, bool(user.is_independent_user))
     if key not in cache:
-        cred = credential_for(user)
-        cache[key] = (cred, resource_granted(user, cred))
-    return cache[key]
+        if team:
+            cred, available, has_accounts = team_account_selection(user, team)
+            cache[key] = (cred, cred in available, available, has_accounts)
+        elif user.is_independent_user:
+            cred = credential_for(user)
+            cache[key] = (cred, resource_granted(user, cred), [], False)
+        else:
+            cache[key] = (None, False, [], False)
+    return cache[key] if picker else cache[key][:2]
 
 
 def meeting_access_allowed(user: User) -> bool:
@@ -2316,7 +2299,17 @@ def admin_meeting_history():
 @login_required
 def admin_meeting_emails():
     if not current_user.is_admin: abort(403)
-    scope = current_user.managed_user_query()
+    team = active_team(current_user)
+    scoped_legacy = bool(team and can_manage_team(current_user,team) and request.endpoint=="admin_meeting_emails" and not current_user.is_system_admin)
+    if team and can_manage_team(current_user,team) and not scoped_legacy:
+        if request.method == "GET":
+            qq_users = User.query.filter_by(is_active_flag=True).order_by(User.username).all() if current_user.is_system_admin else []
+            return render_template("meeting_emails.html", notice_team=team, qq_users=qq_users, show_team_account=True, qq_assistant_enabled=app.config.get("QQ_ASSISTANT_ENABLED",False))
+        if not current_user.is_system_admin: abort(403)
+    elif not current_user.is_system_admin and team and not scoped_legacy:
+        abort(403)
+    from models import NoticeAddress
+    scope = team_users(team) if scoped_legacy else current_user.managed_user_query()
     if not current_user.is_system_admin:
         scope = scope.filter(User.is_active_flag.is_(True))
     search = (request.args.get("q") or "").strip()[:120]
@@ -2331,9 +2324,9 @@ def admin_meeting_emails():
         except ValueError as exc:
             flash(str(exc), "danger")
             return redirect(return_url)
-        pref = db.session.get(MeetingPreference, target.id)
+        pref = db.session.get(NoticeAddress,(team.id,target.id)) if scoped_legacy else db.session.get(MeetingPreference, target.id)
         if not pref:
-            pref = MeetingPreference(user_id=target.id)
+            pref = NoticeAddress(team_id=team.id,user_id=target.id) if scoped_legacy else MeetingPreference(user_id=target.id)
             db.session.add(pref)
         pref.email = email
         pref.email_enabled = request.form.get("email_enabled") == "1"
@@ -2345,11 +2338,12 @@ def admin_meeting_emails():
         scope = scope.filter(or_(User.username.ilike(term), User.display_name.ilike(term)))
     pagination = scope.order_by(User.username, User.id).paginate(page=page, per_page=30, error_out=False)
     users = pagination.items
-    preferences = {p.user_id: p for p in MeetingPreference.query.filter(
-        MeetingPreference.user_id.in_([u.id for u in users])).all()} if users else {}
+    pref_query = NoticeAddress.query.filter_by(team_id=team.id) if scoped_legacy else MeetingPreference.query
+    pref_model = NoticeAddress if scoped_legacy else MeetingPreference
+    preferences = {p.user_id: p for p in pref_query.filter(pref_model.user_id.in_([u.id for u in users]))} if users else {}
     addresses = {
         u.id: (preferences[u.id].email if preferences.get(u.id) and preferences[u.id].email else
-               u.username + "@qq.com" if u.username.isdigit() else u.alert_email or u.bound_email or "").strip()
+               u.username + "@qq.com" if u.username.isdigit() else "" if scoped_legacy else u.alert_email or u.bound_email or "").strip()
         for u in users
     }
     qq_users = User.query.filter(User.is_active_flag.is_(True)).order_by(User.username).all() if current_user.is_system_admin else []
@@ -2359,6 +2353,9 @@ def admin_meeting_emails():
 
 
 def _meeting_recipients(data):
+    if "notice" in data:
+        from meeting_notice import plan_for
+        return plan_for(data)
     ids = data.get("recipient_user_ids", data.get("recipients", []))
     if ids is None:
         return []
@@ -2378,6 +2375,10 @@ def _meeting_recipients(data):
 
 
 def _attach_recipients(booking, recipients):
+    if isinstance(recipients, dict):
+        from models import NoticePlan
+        db.session.add(NoticePlan(booking_id=booking.id, team_id=recipients["team"], settings=recipients))
+        return
     for user in recipients:
         db.session.add(MeetingRecipient(booking_id=booking.id, user_id=user.id))
 
@@ -2478,7 +2479,7 @@ def meeting_page():
     if not site_booking_enabled and not auth_allowed and not oauth_operator:
         abort(404)
     team = _cached_active_team(current_user)
-    cred, granted = _cached_credential_and_grant(current_user, team)
+    cred, granted, team_accounts, has_accounts = _cached_credential_and_grant(current_user, team, picker=True)
     issue = None
     if team is None:
         owner = current_user if current_user.is_admin and not current_user.is_system_admin else current_user.parent_admin
@@ -2490,7 +2491,7 @@ def meeting_page():
             admin = team.primary_admin
             return (admin.display_name or admin.username) if admin else "系统管理员"
         if not cred:
-            issue = ("team_unbound", f"当前所属团队『{team.name}』尚未绑定腾讯会议账号，请联系团队管理员『{_team_contact()}』绑定团队的腾讯会议专业版账号。") if not team_credentials(team, include_disabled=True) else ("account_disabled", f"团队『{team.name}』当前的腾讯会议账号已停用，请联系团队管理员『{_team_contact()}』启用或切换账号。")
+            issue = ("team_unbound", f"当前所属团队『{team.name}』尚未绑定腾讯会议账号，请联系团队管理员『{_team_contact()}』绑定团队的腾讯会议专业版账号。") if not has_accounts else ("account_disabled", f"团队『{team.name}』当前的腾讯会议账号已停用，请联系团队管理员『{_team_contact()}』启用或切换账号。")
         elif cred.provider_mode == "openapi" or cred.auth_status in {"unconfigured", "idle"}:
             issue = ("team_unbound", f"当前所属团队『{team.name}』尚未绑定腾讯会议账号，请联系团队管理员『{_team_contact()}』绑定团队的腾讯会议专业版账号。")
         elif not usable(cred):
@@ -2528,33 +2529,6 @@ def meeting_page():
         app.logger.exception("meeting_bookings_history_unavailable")
         bookings = []
         next_meeting = None
-    recipients = []
-    recipient_users = []
-    # 通知人员是预约页的可选增强项。线上旧数据库在迁移窗口内可能还没有
-    # meeting_preferences 表，因此不能让这段查询阻断整个预约页面。
-    try:
-        if booking_allowed and app.config["MEETING_EMAIL_NOTIFICATION_ENABLED"]:
-            user_pref_rows = (
-                _meeting_team_query(current_user)
-                .filter(User.id != current_user.id)
-                .outerjoin(MeetingPreference, MeetingPreference.user_id == User.id)
-                .add_entity(MeetingPreference)
-                .order_by(User.username)
-                .all()
-            )
-            for user, pref in user_pref_rows:
-                recipient_users.append(user)
-                if pref and not pref.email_enabled:
-                    continue
-                address = (
-                    pref.email if pref and pref.email else
-                    user.username + "@qq.com" if user.username.isdigit() else user.alert_email or user.bound_email or ""
-                ).strip()
-                if address:
-                    recipients.append({"id": user.id, "label": user.display_name or user.username, "email": address, "parent_admin_id": user.parent_admin_id, "role": user.role})
-    except SQLAlchemyError:
-        db.session.rollback()
-        app.logger.exception("meeting_recipients_unavailable")
     latest_join_request = (
         TeamJoinRequest.query.filter_by(user_id=current_user.id)
         .order_by(TeamJoinRequest.created_at.desc(), TeamJoinRequest.id.desc())
@@ -2562,22 +2536,9 @@ def meeting_page():
         if current_user.is_independent_user
         else None
     )
-    meeting_admins = (
-        canonical_team_owners([u for u in recipient_users if u.role == "admin"])
-        if current_user.is_system_admin and app.config["MEETING_EMAIL_NOTIFICATION_ENABLED"] and booking_allowed
-        else (
-            canonical_team_owners(User.query.filter_by(role="admin", is_active_flag=True).order_by(User.username).all())
-            if current_user.is_system_admin and app.config["MEETING_EMAIL_NOTIFICATION_ENABLED"]
-            else []
-        )
-    )
     can_manage_current_team = can_manage_team(current_user, team)
-    team_accounts = [
-        c for c in team_credentials(team, include_disabled=False)
-        if can_manage_current_team or resource_granted(current_user, c)
-    ] if team else []
     if team:
-        if not team_credentials(team, include_disabled=True) or (cred and cred.auth_status in {"unconfigured", "idle"}):
+        if not has_accounts or (cred and cred.auth_status in {"unconfigured", "idle"}):
             auth_badge = ("pending", "待授权")
         elif cred is None:
             auth_badge = ("error", "已停用")
@@ -2621,8 +2582,7 @@ def meeting_page():
         can_bind_team=can_manage_current_team,
         can_initialize_team=bool(not team and current_user.is_admin and not current_user.is_system_admin and not current_user.effective_team),
         latest_join_request=latest_join_request,
-        meeting_auth_manage_allowed=auth_allowed and not team, meeting_oauth_operator=oauth_operator and not team, meeting_recipients=recipients, meeting_now=now, next_meeting=next_meeting,
-        meeting_admins=meeting_admins)
+        meeting_auth_manage_allowed=auth_allowed and not team, meeting_oauth_operator=oauth_operator and not team, meeting_now=now, next_meeting=next_meeting)
 
 
 @app.post("/meeting/team")
@@ -4398,149 +4358,13 @@ def user_history(user_id: int):
     )
 
 
-def _audit_logs_filtered_query():
-    user_q = (request.args.get("user") or "").strip()[:80]
-    module_filter = (request.args.get("module") or "").strip().lower()
-    action_filter = (request.args.get("action") or "").strip()[:80]
-    status_filter = (request.args.get("status") or "").strip()[:40]
-    keyword = (request.args.get("q") or "").strip()[:120]
-    start_text = (request.args.get("start_date") or "").strip()
-    end_text = (request.args.get("end_date") or "").strip()
-    start_at = parse_history_date(start_text)
-    end_before = parse_history_date(end_text, end_of_day=True)
-
-    query = AuditLog.query
-    if user_q:
-        pattern = f"%{user_q}%"
-        matched_user_ids = db.session.query(User.id).filter(
-            or_(
-                User.username.ilike(pattern),
-                User.display_name.ilike(pattern),
-                User.note.ilike(pattern),
-                User.admin_note.ilike(pattern),
-            )
-        )
-        query = query.filter(AuditLog.user_id.in_(matched_user_ids))
-    if module_filter and module_filter in MODULE_LABELS:
-        matching_actions = [k for k in set(ACTION_LABELS_FOR_FILTER) if infer_audit_module(k) == module_filter]
-        if matching_actions:
-            query = query.filter(
-                or_(
-                    AuditLog.module == module_filter,
-                    and_(AuditLog.module.is_(None), AuditLog.action.in_(matching_actions)),
-                )
-            )
-        else:
-            query = query.filter(AuditLog.module == module_filter)
-    if action_filter:
-        query = query.filter(AuditLog.action == action_filter)
-    if status_filter:
-        query = query.filter(AuditLog.status == status_filter)
-    if keyword:
-        pattern = f"%{keyword}%"
-        query = query.filter(
-            or_(
-                AuditLog.message.ilike(pattern),
-                AuditLog.target_object.ilike(pattern),
-                AuditLog.action.ilike(pattern),
-            )
-        )
-    if start_at:
-        query = query.filter(AuditLog.requested_at >= start_at)
-    if end_before:
-        query = query.filter(AuditLog.requested_at < end_before)
-    return query, {
-        "user": user_q,
-        "module": module_filter,
-        "action": action_filter,
-        "status": status_filter,
-        "q": keyword,
-        "start_date": start_text,
-        "end_date": end_text,
-    }
 
 
 from audit_catalog import ACTION_LABELS as ACTION_LABELS_FOR_FILTER
 
 
-@app.get("/admin/audit-logs")
-@login_required
-def admin_audit_logs():
-    if not current_user.is_system_admin:
-        abort(403)
-    query, filters = _audit_logs_filtered_query()
-    page = max(1, min(request.args.get("page", 1, type=int) or 1, 10000))
-    per_page = min(100, max(10, request.args.get("per_page", 30, type=int) or 30))
-    pagination = (
-        query.options(joinedload(AuditLog.user), joinedload(AuditLog.email_config))
-        .order_by(AuditLog.requested_at.desc(), AuditLog.id.desc())
-        .paginate(page=page, per_page=per_page, error_out=False)
-    )
-    action_options = [
-        row[0]
-        for row in db.session.query(AuditLog.action).distinct().order_by(AuditLog.action.asc()).all()
-        if row[0]
-    ]
-    status_options = [
-        row[0]
-        for row in db.session.query(AuditLog.status).distinct().order_by(AuditLog.status.asc()).all()
-        if row[0]
-    ]
-    return render_template(
-        "admin_audit_logs.html",
-        logs=pagination.items,
-        pagination=pagination,
-        filters=filters,
-        per_page=per_page,
-        module_labels=MODULE_LABELS,
-        action_options=action_options,
-        status_options=status_options,
-        retention_days=os.environ.get("AUDIT_LOG_RETENTION_DAYS", "30"),
-        max_rows=os.environ.get("AUDIT_LOG_MAX_ROWS", "100000"),
-    )
 
 
-@app.get("/api/admin/audit-logs")
-@login_required
-def api_admin_audit_logs():
-    if not current_user.is_system_admin:
-        return jsonify(ok=False, error="仅系统管理员可查询全平台操作审计日志。"), 403
-    query, filters = _audit_logs_filtered_query()
-    page = max(1, min(request.args.get("page", 1, type=int) or 1, 10000))
-    per_page = min(100, max(10, request.args.get("per_page", 30, type=int) or 30))
-    pagination = (
-        query.options(joinedload(AuditLog.user), joinedload(AuditLog.email_config))
-        .order_by(AuditLog.requested_at.desc(), AuditLog.id.desc())
-        .paginate(page=page, per_page=per_page, error_out=False)
-    )
-    items = []
-    for row in pagination.items:
-        resolved_module = row.module or infer_audit_module(row.action)
-        items.append({
-            "id": row.id,
-            "requested_at": row.requested_at.isoformat() + "Z" if row.requested_at else None,
-            "user_id": row.user_id,
-            "username": row.user.username if row.user else None,
-            "user_display_name": row.user.display_name if row.user else None,
-            "user_role": format_role_label(row.user),
-            "module": resolved_module,
-            "module_label": audit_module_label(resolved_module, row.action),
-            "action": row.action,
-            "action_label": audit_action_label(row.action),
-            "target_object": row.target_object or (row.email_config.display_name if row.email_config else "-"),
-            "status": row.status,
-            "message": row.message or "",
-            "ip_address": row.ip_address or "",
-        })
-    return jsonify(
-        ok=True,
-        items=items,
-        page=pagination.page,
-        pages=pagination.pages,
-        per_page=per_page,
-        total=pagination.total,
-        filters=filters,
-    )
 
 
 @app.post("/admin/extraction-access")
@@ -4636,6 +4460,8 @@ def _cached_meeting_auth_status():
 @app.get("/admin/sections/<path:panel>", endpoint="admin_panel")
 @login_required
 def admin(panel=None):
+    if panel and (panel.startswith("operations/") or panel == "members/teams"):
+        abort(404)
     delegated_overview = bool(
         request.method == "GET"
         and panel in {"mail/activity", "mail/follow-up"}
@@ -5122,18 +4948,7 @@ def admin(panel=None):
         ).order_by(MaintenanceRun.finished_at.desc()).first()
         now = datetime.utcnow()
         health, health_message = calculate_protection_health(latest_run, latest_success, now)
-        from system_status import runtime_snapshot
-        rt_snapshot = runtime_snapshot()
-        runtime_backup = rt_snapshot.get("backup") if isinstance(rt_snapshot, dict) else None
-        if isinstance(runtime_backup, dict):
-            rb_state = runtime_backup.get("state")
-            if rb_state == "failed":
-                health = "red"
-                err_code = runtime_backup.get("last_error_code") or "STACK_BACKUP_FAILED"
-                health_message = f"本地云端加密备份异常（{err_code}）"
-            elif rb_state in {"stale", "unverified"} and health == "green":
-                health = "yellow"
-                health_message = "本地加密备份超过 26 小时或尚待校验"
+        runtime_backup = None
         backup_counts = {}
         if latest_success and latest_success.backup_counts:
             try:
@@ -5199,7 +5014,6 @@ def admin(panel=None):
         per_page=per_page,
         fetch_metrics=fetch_metrics if active_tab == "logs" else None,
         performance_snapshot=performance_snapshot() if active_tab == "performance" else None,
-        gateway_console_visible=is_gateway_operator(),
         system_alert_fallback=os.environ.get("ALERT_EMAIL_TO", "") if current_user.is_system_admin else "",
         meeting_access_by_user={item.user_id: item.enabled for item in MeetingAccess.query.all()},
         meeting_auth_access_by_user={item.user_id: item.enabled for item in MeetingAuthAccess.query.all()},
@@ -5238,14 +5052,43 @@ def _kick_inline_meeting_worker(booking_id=None):
     threading.Thread(target=run_once_in_background, name="meeting-worker-kick", daemon=True).start()
 
 
+def management_access():
+    if not current_user.is_authenticated or not current_user.is_active or not current_user.is_admin:
+        return {}
+    team = _cached_active_team(current_user)
+    manager = can_manage_team(current_user, team)
+    admin = current_user.is_admin
+    modules = app.config.get("MODULE_MANAGEMENT_ENABLED", True)
+    records = manager or (admin and not team) or bool(team and team_permission(current_user, team, "team.overview.view"))
+    members = modules and (admin or bool(team and team_permission(current_user, team, "team.invites.manage"))
+                           or (not current_user.is_independent_user and user_has_permission(current_user, "team.overview.view")))
+    if not (admin or records or members):
+        return {}
+    return dict(team=team, manager=manager, records=records, members=members,
+                notices=manager or (admin and not team), modules=modules)
+
+
+app.jinja_env.globals["management_access"] = management_access
+
+@app.context_processor
+def workbench_management_context():
+    return {"management": management_access()}
+
+
+@app.get("/admin/workspace")
+@login_required
+def management_home():
+    if not management_access():
+        abort(403)
+    return render_template("management_home.html", management_teams=teams_for(current_user).order_by(Team.name).all())
+
+
 from module_management import register as register_module_management
 register_module_management(app, globals())
 from member_organization import register as register_member_organization
 register_member_organization(app, globals())
 from team_admin_invites import register as register_team_admin_invites
 register_team_admin_invites(app, limiter)
-from formula_management import create_blueprint as create_formula_management
-app.register_blueprint(create_formula_management(limiter))
 
 from meeting_management import register as register_meeting_management
 register_meeting_management(app, globals())
@@ -5260,6 +5103,13 @@ register_assistant_admin(app, globals())
 from registration_onboarding import register as register_onboarding
 register_onboarding(app, limiter)
 
+from push_center import register as register_push_center
+from personal_email_service import personal_email_bp
+from meeting_notice import register as register_notice
+register_push_center(app, limiter)
+app.register_blueprint(personal_email_bp)
+register_notice(app, limiter)
+
 from local_setup import register as register_local_setup
 register_local_setup(app, limiter)
 
@@ -5268,10 +5118,11 @@ def disable_legacy_admin_provisioning():
     if request.endpoint in {
         "register", "team_admin_invitations", "team_admin_accept", "team_handoff",
         "team_admin_onboarding_seen", "api_personal_upgrade_team_admin", "admin_team_applications",
+        "export_backup", "export_compact_backup", "restore_backup_preview", "restore_backup",
         "member_organization",
     }:
         abort(404)
-    if request.method == "POST" and request.form.get("action") == "add_admin":
+    if request.method == "POST" and request.form.get("action") in {"add_admin", "delete_admin"}:
         abort(404)
 
 

@@ -3,25 +3,12 @@ from datetime import datetime
 import hashlib
 import json
 
-from flask import abort, current_app, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import abort, current_app, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload, selectinload
-
-
-class _MemberPagination:
-    def __init__(self, items, page: int, per_page: int, total: int):
-        self.items = items
-        self.page = page
-        self.per_page = per_page
-        self.total = total
-        self.pages = max(1, (total + per_page - 1) // per_page) if total else 0
-        self.has_prev = page > 1
-        self.has_next = page < self.pages
-        self.prev_num = page - 1 if self.has_prev else None
-        self.next_num = page + 1 if self.has_next else None
 
 
 def add_member(api):
@@ -68,6 +55,8 @@ def add_member(api):
             display_name=(form.get('display_name') or '').strip() or None,
             note=(form.get('note') or '').strip() or None, allowed_emails=emails)
         db.session.add(user)
+        from push_policy import onboard_reminders
+        onboard_reminders(user)
         db.session.flush()
         for field, model_name in [('member_booking_access', 'MeetingAccess'), ('member_auth_access', 'MeetingAuthAccess')]:
             if flags[field]:
@@ -205,17 +194,7 @@ def register(app, api):
             not current_user.is_independent_user and user_has_permission(current_user, 'team.overview.view')
         )
         from meeting_scope import active_team, can_manage_team, team_permission, team_users, teams_for
-        from models import QQUserBinding, Team
-        active_teams = Team.query.filter_by(status='active').all()
-        if current_user.is_system_admin and session.get('meeting_team_user_id') != current_user.id:
-            invite_team = next((t for t in active_teams if current_user.id in t.admin_ids()), None)
-            team_cache = getattr(request, '_meeting_team_cache', None)
-            if team_cache is None:
-                team_cache = {}
-                request._meeting_team_cache = team_cache
-            team_cache[(current_user.id, False, session.get('meeting_team_id'))] = invite_team
-        else:
-            invite_team = active_team(current_user)
+        invite_team = active_team(current_user)
         can_manage_invites = bool(invite_team and (
             can_manage_team(current_user, invite_team) or team_permission(current_user, invite_team, "team.invites.manage")
         )) or bool(current_user.is_admin and not current_user.is_system_admin and not current_user.effective_team)
@@ -229,6 +208,8 @@ def register(app, api):
         query=User.query.filter(User.username!=api['SYSTEM_ADMIN_USERNAME'],User.role.in_(['user','admin']))
         if role!='all':query=query.filter(User.role==role)
         team=request.args.get('team','')
+        from models import QQUserBinding, Team
+        active_teams = Team.query.filter_by(status='active').all()
         backup_admin_ids = {t.backup_admin_id for t in active_teams if t.backup_admin_id}
         primary_admin_ids = {t.primary_admin_id for t in active_teams if t.primary_admin_id}
         if not current_user.is_system_admin:
@@ -255,20 +236,8 @@ def register(app, api):
                 if owner_team.backup_admin_id:
                     clauses.append(User.id == owner_team.backup_admin_id)
             query = query.filter(or_(*clauses))
-        base_total, pending_activation_count, no_mail_count = query.with_entities(
-            db.func.count(User.id),
-            db.func.coalesce(db.func.sum(db.case(
-                (db.and_(User.is_active_flag.is_(True), User.password_hash.is_(None)), 1),
-                else_=0,
-            )), 0),
-            db.func.coalesce(db.func.sum(db.case(
-                (db.and_(User.is_active_flag.is_(True), User.role == 'user', ~User.allowed_emails.any()), 1),
-                else_=0,
-            )), 0),
-        ).one()
-        base_total = int(base_total or 0)
-        pending_activation_count = int(pending_activation_count or 0)
-        no_mail_count = int(no_mail_count or 0)
+        pending_activation_count = query.filter(User.is_active_flag.is_(True), User.password_hash.is_(None)).count()
+        no_mail_count = query.filter(User.is_active_flag.is_(True), User.role == 'user', ~User.allowed_emails.any()).count()
         if status in {'active', 'inactive'}:
             query = query.filter(User.is_active_flag.is_(status == 'active'))
         elif status == 'activation':
@@ -286,22 +255,36 @@ def register(app, api):
             if current_user.is_system_admin:
                 clauses.append(User.admin_note.contains(search, autoescape=True))
             query = query.filter(or_(*clauses))
+        perm_filter = request.args.get('perm', 'all')
+        if perm_filter not in {'all', 'mail', 'meeting', 'no_mail'}:
+            perm_filter = 'all'
+        if perm_filter == 'mail':
+            query = query.filter(User.allowed_emails.any())
+        elif perm_filter == 'no_mail':
+            query = query.filter(User.role == 'user', ~User.allowed_emails.any())
+        elif perm_filter == 'meeting':
+            MeetingAccess = api['MeetingAccess']
+            query = query.filter(or_(User.role == 'admin', User.id.in_(db.session.query(MeetingAccess.user_id).filter(MeetingAccess.enabled.is_(True)))))
+        sort_by = request.args.get('sort', 'name')
+        if sort_by not in {'name', 'status', 'recent'}:
+            sort_by = 'name'
+        order_clauses = (
+            (User.is_active_flag.desc(), User.username, User.id)
+            if sort_by == 'status'
+            else (User.id.desc(),) if sort_by == 'recent' else (User.username, User.id)
+        )
         page=max(1,min(request.args.get('page',1,type=int) or 1,100000))
-        loaded_query = query.options(
+        pagination=query.options(
             joinedload(User.parent_admin),
             joinedload(User.team),
-            joinedload(User.meeting_access),
             selectinload(User.allowed_emails),
-        ).order_by(User.username, User.id)
-        if status == 'all' and not search:
-            items = loaded_query.offset((page - 1) * 50).limit(50).all()
-            pagination = _MemberPagination(items, page, 50, base_total)
-        else:
-            pagination = loaded_query.paginate(page=page, per_page=50, error_out=False)
+            selectinload(User.meeting_access),
+        ).order_by(*order_clauses).paginate(
+            page=page,per_page=50,error_out=False)
         all_admins=User.query.filter(or_(User.role.in_(['admin','system_admin']),User.username==api['SYSTEM_ADMIN_USERNAME'])).order_by(User.username).all() if current_user.is_system_admin else []
         from meeting_scope import canonical_team_owners
         admins = canonical_team_owners(all_admins, active_teams=active_teams)
-        from formula_service import DAILY_LIMIT as default_formula_limit
+        default_formula_limit = 0
         visible_ids = [user.id for user in pagination.items]
         qq_bound_ids = {
             uid for (uid,) in db.session.query(QQUserBinding.user_id).filter(
@@ -378,12 +361,10 @@ def register(app, api):
                     'permissions_payload': req_parsed,
                     'permission_summary': summarize_permissions(req_parsed, team_email_map),
                 })
-        from permissions_catalog import batch_user_permission_maps
         member_perm_summaries = {}
-        perm_maps = batch_user_permission_maps([u for u in pagination.items if not u.is_admin])
         for u in pagination.items:
             if not u.is_admin:
-                pmap = perm_maps.get(u.id, {})
+                pmap = user_permission_map(u)
                 granted_keys = [k for k, v in pmap.items() if v]
                 member_perm_summaries[u.id] = summarize_permissions(
                     {
@@ -394,7 +375,7 @@ def register(app, api):
                     {m.id: m for m in u.allowed_emails},
                 )
         return render_template('member_management.html',users=pagination.items,pagination=pagination,
-            search=search,role=role,status=status,team=team,admins=admins,backup_admin_ids=backup_admin_ids,
+            search=search,role=role,status=status,perm_filter=perm_filter,sort_by=sort_by,team=team,admins=admins,backup_admin_ids=backup_admin_ids,
             pending_activation_count=pending_activation_count,no_mail_count=no_mail_count,
             qq_bound_ids=qq_bound_ids,default_formula_limit=default_formula_limit,user_mailboxes=user_mailboxes,
             modal_emails=team_mailboxes,
@@ -403,7 +384,7 @@ def register(app, api):
             modal_admins=admins if current_user.is_system_admin else [],
             invitation_available=False,handoff_available=handoff_available,onboarding=None,
             team_invites=team_invites,pending_join_requests=pending_join_requests,invite_team=invite_team,
-            invite_teams=sorted(active_teams, key=lambda t: t.name) if current_user.is_system_admin else (teams_for(current_user).order_by(api["Team"].name).all() if current_user.is_admin else []),
+            invite_teams=teams_for(current_user).order_by(api["Team"].name).all() if current_user.is_admin else [],
             active_invite_count=active_invite_count,max_active_invites=3,
             can_manage_members=current_user.is_admin,
             can_manage_invites=can_manage_invites,
@@ -415,6 +396,8 @@ def register(app, api):
     @app.route('/admin/members/<int:user_id>', methods=['GET', 'POST'])
     @login_required
     def module_member_detail(user_id):
+        if 'formula_daily_limit' in request.form or 'formula_limit_present' in request.form:
+            abort(403)
         from permissions_catalog import (
             PERMISSION_GROUPS,
             PERMISSION_PRESETS,
@@ -430,12 +413,28 @@ def register(app, api):
         target = db.session.get(User, user_id)
         if not target or not api['can_manage_permissions'](target):
             abort(404)
+        default_formula_limit = 0
+        from meeting_scope import can_manage_team, team_credentials
+        from models import MeetingCredentialGrant
+        from permissions_catalog import update_booking_permission
+
+        target_team = target.effective_team
+        team_meeting_creds = []
+        if target_team and (current_user.is_system_admin or can_manage_team(current_user, target_team)):
+            team_meeting_creds = team_credentials(target_team, include_disabled=False)
+        allowed_meeting_cred_ids = {cred.id for cred in team_meeting_creds}
+        formula_max_limit = 200 if current_user.is_system_admin else default_formula_limit
+
         filters = {key: request.args[key] for key in ('q', 'team', 'status', 'role', 'page') if key in request.args}
         if request.method == 'POST':
             section = request.form.get('section', 'profile')
             if section == 'permissions':
                 if not api['can_manage_user'](target):
                     abort(403)
+                if not current_user.is_system_admin and (
+                    'formula_limit_present' in request.form or 'formula_daily_limit' in request.form
+                ):
+                    abort(403, description='AI 公式识别授权与配额仅由系统管理员管理。')
                 accessible = current_user.get_accessible_emails()
                 accessible_map_str = {str(email.id): email for email in accessible}
                 accessible_map_int = {email.id: email for email in accessible}
@@ -450,7 +449,7 @@ def register(app, api):
                         payload = normalize_permission_payload(
                             raw_perms,
                             email_ids=raw_ids,
-                            formula_daily_limit=raw_limit if raw_limit not in (None, '') else 30,
+                            formula_daily_limit=raw_limit if raw_limit not in (None, '') else default_formula_limit,
                             preset_key=request.form.get('preset_key') or 'custom',
                             actor_is_system_admin=current_user.is_system_admin,
                             existing_permissions=existing_map,
@@ -478,20 +477,45 @@ def register(app, api):
                     selected_emails = [accessible_map_str[eid] for eid in dict.fromkeys(raw_ids)]
                     preserved = [email for email in target.allowed_emails if str(email.id) not in accessible_map_str]
                     target.allowed_emails = preserved + selected_emails
+                    if 'extraction_preset' in request.form and target.role == 'user':
+                        preset = (request.form.get('extraction_preset') or '').strip()
+                        if preset not in {'normal', 'single_email'}:
+                            abort(400, description='无效的验证码提取保护级别。')
+                        target.chatgpt_single_email = (preset == 'single_email')
                     if target.role == 'user' and api['can_manage_user'](target) and 'meeting_enabled_present' in request.form:
-                        MeetingAccess = api['MeetingAccess']
-                        access = MeetingAccess.query.filter_by(user_id=target.id).first()
-                        if access is None:
-                            access = MeetingAccess(user_id=target.id)
-                            db.session.add(access)
-                        access.enabled = request.form.get('meeting_enabled') == '1'
-                        access.granted_by_id = current_user.id
-                        access.updated_at = datetime.utcnow()
+                        meeting_on = request.form.get('meeting_enabled') == '1'
+                        update_booking_permission(target, meeting_on, current_user.id)
+                    if target.role == 'user' and 'meeting_creds_present' in request.form:
+                        raw_cred_ids = request.form.getlist('meeting_cred_ids')
+                        selected_cred_ids = set()
+                        for cid_str in raw_cred_ids:
+                            if not cid_str.isascii() or not cid_str.isdigit():
+                                abort(400, description='无效的团队会议账号编号。')
+                            cid = int(cid_str)
+                            if cid not in allowed_meeting_cred_ids:
+                                abort(403, description='不可授权非本团队的会议账号。')
+                            selected_cred_ids.add(cid)
+                        if allowed_meeting_cred_ids:
+                            existing_grants = {
+                                g.credential_id: g
+                                for g in MeetingCredentialGrant.query.filter(
+                                    MeetingCredentialGrant.user_id == target.id,
+                                    MeetingCredentialGrant.credential_id.in_(allowed_meeting_cred_ids),
+                                ).all()
+                            }
+                            for cid in selected_cred_ids - set(existing_grants.keys()):
+                                db.session.add(MeetingCredentialGrant(credential_id=cid, user_id=target.id))
+                            for cid, grant_row in existing_grants.items():
+                                if cid not in selected_cred_ids:
+                                    db.session.delete(grant_row)
                     api['LogManager'].add_log(
                         current_user._get_current_object(),
                         action='member_permissions_update',
                         status='success',
-                        message=f'更新成员 {target.username} 权限（邮箱 {len(target.allowed_emails)} 个）',
+                        message=(
+                            f'更新成员 {target.username} 权限（邮箱 {len(target.allowed_emails)} 个，'
+                            f'会议预约 {"允许" if api["meeting_access_allowed"](target) else "关闭"}）'
+                        ),
                         visible_to_admin=not current_user.is_system_admin,
                         commit=False,
                     )
@@ -534,13 +558,26 @@ def register(app, api):
                 'meeting': api['meeting_access_allowed'](target),
             }
         target_permissions = user_permission_map(target)
-        target_formula_limit = 30 if target.formula_daily_limit is None else int(target.formula_daily_limit)
+        target_formula_limit = default_formula_limit if target.formula_daily_limit is None else int(target.formula_daily_limit)
+        today_usage_row = None
+        formula_used_today = int(today_usage_row.used) if today_usage_row else 0
+        target_meeting_cred_ids = {
+            g.credential_id
+            for g in MeetingCredentialGrant.query.filter_by(user_id=target.id).all()
+            if g.credential_id in allowed_meeting_cred_ids
+        } if allowed_meeting_cred_ids else set()
         return render_template('member_detail.html', target=target, can_edit=api['can_manage_user'](target),
             accessible_emails=current_user.get_accessible_emails(),
             target_email_ids={email.id for email in target.allowed_emails},
             target_meeting_enabled=api['meeting_access_allowed'](target),
+            team_meeting_creds=team_meeting_creds,
+            target_meeting_cred_ids=target_meeting_cred_ids,
             target_permissions=target_permissions,
             target_formula_limit=target_formula_limit,
+            target_formula_limit_custom=target.formula_daily_limit,
+            default_formula_limit=default_formula_limit,
+            formula_max_limit=formula_max_limit,
+            formula_used_today=formula_used_today,
             can_edit_system_only_perms=current_user.is_system_admin,
             permission_groups=PERMISSION_GROUPS,
             permission_presets=PERMISSION_PRESETS,
@@ -624,12 +661,100 @@ def register(app, api):
             abort(403)
         if not app.config.get('MODULE_MANAGEMENT_ENABLED', True) or module not in {'mail', 'meetings'}:
             abort(404)
+        from meeting_scope import active_team, can_manage_team, canonical_team_owners, teams_for
+        from models import Team
         search = (request.args.get('q') or '').strip()[:120]
-        emails = current_user.get_accessible_emails() if module == 'mail' else []
+
+        selected_team = None
+        available_teams = []
+        unattributed_email_count = 0
+        unattributed_log_count = 0
+        emails = []
+        recent_mail_logs = []
+        mail_health_stats = {'total': 0, 'ok': 0, 'failed': 0, 'untested': 0, 'recent_success': 0, 'recent_failed': 0}
+        mail_stats = None
+
+        if module == 'mail':
+            all_active_teams = Team.query.filter_by(status='active').order_by(Team.name, Team.id).all()
+            if current_user.is_system_admin:
+                available_teams = all_active_teams
+            else:
+                available_teams = teams_for(current_user).order_by(Team.name, Team.id).all()
+
+            raw_team_id = (request.args.get('team_id') or '').strip()
+            if not raw_team_id and len(available_teams) == 1:
+                selected_team = available_teams[0]
+            if current_user.is_system_admin:
+                if raw_team_id:
+                    if not raw_team_id.isascii() or not raw_team_id.isdigit():
+                        abort(400, description='无效的团队编号。')
+                    tid = int(raw_team_id)
+                    selected_team = next((t for t in available_teams if t.id == tid), None)
+                    if not selected_team:
+                        abort(404, description='所选团队不存在或已停用。')
+            else:
+                authorized_team_ids = {t.id for t in available_teams}
+                if raw_team_id:
+                    if not raw_team_id.isascii() or not raw_team_id.isdigit() or int(raw_team_id) not in authorized_team_ids:
+                        abort(403, description='无权查看其他团队的邮件管理数据。')
+                    selected_team = next(t for t in available_teams if t.id == int(raw_team_id))
+                else:
+                    cur_team = active_team(current_user)
+                    if cur_team and cur_team.id in authorized_team_ids:
+                        selected_team = cur_team
+                    elif available_teams:
+                        selected_team = available_teams[0]
+
+            AuditLog = api['AuditLog']
+            mail_actions = ['fetch_code', 'fetch_code_stream', 'fetch_blocked', 'test_email', 'email_test']
+
+            if current_user.is_system_admin:
+                # Compute unattributed historical records (never leaked into any team)
+                all_attributed_admin_ids = set()
+                for t in all_active_teams:
+                    if t.primary_admin_id:
+                        all_attributed_admin_ids.add(t.primary_admin_id)
+                    if t.backup_admin_id:
+                        all_attributed_admin_ids.add(t.backup_admin_id)
+                for u_id, in db.session.query(User.id).filter(
+                    User.role == 'admin',
+                    User.team_id.in_([t.id for t in all_active_teams]) if all_active_teams else False,
+                ).all():
+                    all_attributed_admin_ids.add(u_id)
+
+                all_team_emails = EmailConfig.query.filter(EmailConfig.owner_scope == 'team').all()
+                attributed_email_ids = {
+                    e.id for e in all_team_emails
+                    if e.owner_admin_id is not None and e.owner_admin_id in all_attributed_admin_ids
+                }
+                unattributed_email_count = sum(1 for e in all_team_emails if e.id not in attributed_email_ids)
+                if attributed_email_ids:
+                    unattributed_log_count = AuditLog.query.filter(
+                        AuditLog.action.in_(mail_actions),
+                        or_(AuditLog.email_config_id.is_(None), ~AuditLog.email_config_id.in_(attributed_email_ids)),
+                    ).count()
+                else:
+                    unattributed_log_count = AuditLog.query.filter(AuditLog.action.in_(mail_actions)).count()
+
+            if selected_team is not None:
+                team_admin_ids = {uid for uid in (selected_team.primary_admin_id, selected_team.backup_admin_id) if uid}
+                for u_id, in db.session.query(User.id).filter(
+                    User.team_id == selected_team.id,
+                    User.role == 'admin',
+                ).all():
+                    team_admin_ids.add(u_id)
+                if team_admin_ids:
+                    emails = EmailConfig.query.filter(
+                        EmailConfig.owner_scope == 'team',
+                        EmailConfig.owner_admin_id.in_(team_admin_ids),
+                    ).order_by(EmailConfig.id).all()
+                else:
+                    emails = []
+
         mailbox_id = request.args.get('mailbox_id') if module == 'mail' else None
         mailbox = next((email for email in emails if str(email.id) == mailbox_id), None)
         if mailbox_id and not mailbox:
-            abort(404, description='邮箱不存在或不在管理范围内。')
+            abort(404, description='邮箱不存在或不在当前团队管理范围内。')
         mail_access = request.args.get('mail_access') if mailbox else None
         if mail_access not in {'granted', 'missing'}:
             mail_access = None
@@ -651,13 +776,11 @@ def register(app, api):
             User.username, User.id).paginate(page=page, per_page=50, error_out=False)
         booking_access = {}
         if module == 'meetings':
-            from permissions_catalog import batch_user_permission_maps
-            perm_maps = batch_user_permission_maps(pagination.items, primary_only=True, include_inactive=True)
+            from permissions_catalog import user_permission_map
             booking_access = {
-                user.id: perm_maps.get(user.id, {}).get('meeting.book.use', False)
+                user.id: user_permission_map(user, primary_only=True, include_inactive=True).get('meeting.book.use', False)
                 for user in pagination.items
             }
-        from meeting_scope import active_team, can_manage_team, canonical_team_owners
         modal_admins = canonical_team_owners(
             User.query.filter(
                 or_(User.role.in_(['admin', 'system_admin']), User.username == api['SYSTEM_ADMIN_USERNAME']),
@@ -665,8 +788,247 @@ def register(app, api):
             ).order_by(User.username).all()
         ) if current_user.is_system_admin else []
         modal_emails = emails if module == 'mail' else current_user.get_accessible_emails()
+
+        if module == 'mail' and selected_team is not None:
+            mail_health_stats = {'total': len(emails), 'ok': 0, 'failed': 0, 'untested': 0, 'recent_success': 0, 'recent_failed': 0}
+            for email in emails:
+                if not email.last_tested_at:
+                    mail_health_stats['untested'] += 1
+                elif email.health_status == 'ok':
+                    mail_health_stats['ok'] += 1
+                else:
+                    mail_health_stats['failed'] += 1
+            team_email_ids = [email.id for email in emails]
+            if team_email_ids:
+                AuditLog = api['AuditLog']
+                log_query = AuditLog.query.filter(
+                    AuditLog.action.in_(['fetch_code', 'fetch_code_stream', 'fetch_blocked', 'test_email', 'email_test']),
+                    AuditLog.email_config_id.in_(team_email_ids),
+                )
+                if mailbox:
+                    log_query = log_query.filter(AuditLog.email_config_id == mailbox.id)
+                if search:
+                    term = '%' + search + '%'
+                    log_query = log_query.outerjoin(User, AuditLog.user_id == User.id).filter(
+                        or_(User.username.ilike(term), User.display_name.ilike(term), AuditLog.message.ilike(term))
+                    )
+                recent_mail_logs = log_query.options(
+                    joinedload(AuditLog.user),
+                    joinedload(AuditLog.email_config),
+                ).order_by(AuditLog.requested_at.desc(), AuditLog.id.desc()).limit(30).all()
+                mail_health_stats['recent_success'] = sum(1 for r in recent_mail_logs if r.status == 'success')
+                mail_health_stats['recent_failed'] = sum(1 for r in recent_mail_logs if r.status != 'success')
+            mail_stats = mail_health_stats
+
         return render_template('module_management.html', module=module, search=search,
             can_manage_team_account=can_manage_team(current_user, active_team(current_user)),
             pagination=pagination, users=pagination.items, emails=emails, mailbox=mailbox, mail_access=mail_access,
+            recent_mail_logs=recent_mail_logs, mail_health_stats=mail_health_stats, mail_stats=mail_stats,
+            selected_team=selected_team, available_teams=available_teams,
+            unattributed_email_count=unattributed_email_count, unattributed_log_count=unattributed_log_count,
             modal_emails=modal_emails, modal_admins=modal_admins,
             booking_access=booking_access)
+
+    @app.route('/admin/members/<int:user_id>/panel', methods=['GET', 'POST'])
+    @app.route('/admin/api/members/<int:user_id>/panel', methods=['GET', 'POST'])
+    @app.route('/api/members/<int:user_id>/panel', methods=['GET', 'POST'])
+    @login_required
+    def api_member_panel(user_id: int):
+        try:
+            if not current_user.is_admin:
+                return jsonify(ok=False, error='仅管理员可访问成员详情。'), 403
+            target = db.session.get(User, user_id)
+            if not target:
+                return jsonify(ok=False, error='成员不存在。'), 404
+            can_view = api['can_manage_permissions'](target) or api['can_manage_user'](target)
+            if not can_view:
+                return jsonify(ok=False, error='无权查看或管理该成员。'), 403
+            if request.method == 'POST' and not (api['can_manage_user'](target) or (current_user.is_system_admin and not target.is_system_admin)):
+                return jsonify(ok=False, error='无权修改该成员资料或权限。'), 403
+            from meeting_scope import can_manage_team, team_credentials
+            from models import MeetingCredentialGrant, QQUserBinding
+            from permissions_catalog import update_booking_permission
+
+            accessible = current_user.get_accessible_emails()
+            accessible_map = {email.id: email for email in accessible}
+            target_team = target.effective_team
+            team_meeting_creds = []
+            if target_team and (current_user.is_system_admin or can_manage_team(current_user, target_team)):
+                team_meeting_creds = team_credentials(target_team, include_disabled=False)
+            allowed_cred_ids = {cred.id for cred in team_meeting_creds}
+
+            if request.method == 'POST':
+                data = request.get_json(silent=True)
+                if not isinstance(data, dict):
+                    return jsonify(ok=False, error='请求体必须为 JSON 对象。'), 400
+                if {'formula_daily_limit', 'role', 'is_admin', 'is_system_admin'} & data.keys():
+                    return jsonify(ok=False, error='不支持修改角色或已停用的权限。'), 403
+                if 'display_name' in data:
+                    dn = str(data.get('display_name') or '').strip()
+                    if len(dn) > 120:
+                        return jsonify(ok=False, error='显示名称不能超过 120 字符。'), 400
+                    target.display_name = dn or None
+                if 'note' in data:
+                    nt = str(data.get('note') or '').strip()
+                    if len(nt) > 255:
+                        return jsonify(ok=False, error='说明不能超过 255 字符。'), 400
+                    target.note = nt or None
+                if not target.is_admin:
+                    if 'email_ids' in data:
+                        raw_ids = data.get('email_ids')
+                        if not isinstance(raw_ids, list):
+                            return jsonify(ok=False, error='email_ids 必须为列表。'), 400
+                        selected_emails = []
+                        for eid in raw_ids:
+                            if type(eid) is not int or eid not in accessible_map:
+                                return jsonify(ok=False, error='包含不在当前管理范围内的邮箱。'), 403
+                            selected_emails.append(accessible_map[eid])
+                        preserved = [email for email in target.allowed_emails if email.id not in accessible_map]
+                        target.allowed_emails = preserved + list({e.id: e for e in selected_emails}.values())
+                    if 'extraction_preset' in data:
+                        preset = str(data.get('extraction_preset') or '').strip()
+                        if preset not in {'normal', 'single_email'}:
+                            return jsonify(ok=False, error='无效的验证码提取保护级别。'), 400
+                        target.chatgpt_single_email = (preset == 'single_email')
+                    if 'meeting_enabled' in data:
+                        update_booking_permission(target, bool(data.get('meeting_enabled')), current_user.id)
+                    if 'meeting_cred_ids' in data:
+                        raw_cids = data.get('meeting_cred_ids')
+                        if not isinstance(raw_cids, list):
+                            return jsonify(ok=False, error='meeting_cred_ids 必须为列表。'), 400
+                        selected_cids = set()
+                        for cid in raw_cids:
+                            if type(cid) is not int or cid not in allowed_cred_ids:
+                                return jsonify(ok=False, error='包含非本团队的会议账号。'), 403
+                            selected_cids.add(cid)
+                        if allowed_cred_ids:
+                            existing = {
+                                g.credential_id: g
+                                for g in MeetingCredentialGrant.query.filter(
+                                    MeetingCredentialGrant.user_id == target.id,
+                                    MeetingCredentialGrant.credential_id.in_(allowed_cred_ids),
+                                ).all()
+                            }
+                            for cid in selected_cids - set(existing.keys()):
+                                db.session.add(MeetingCredentialGrant(credential_id=cid, user_id=target.id))
+                            for cid, row in existing.items():
+                                if cid not in selected_cids:
+                                    db.session.delete(row)
+                api['LogManager'].add_log(
+                    current_user._get_current_object(),
+                    action='member_permissions_update',
+                    status='success',
+                    message=f'通过侧滑面板更新成员 {target.username} 资料与权限',
+                    visible_to_admin=not current_user.is_system_admin,
+                    commit=False,
+                )
+                db.session.commit()
+
+            qq_binding = QQUserBinding.query.filter_by(user_id=target.id, status='active').first()
+            target_cred_ids = sorted({
+                g.credential_id
+                for g in MeetingCredentialGrant.query.filter_by(user_id=target.id).all()
+                if g.credential_id in allowed_cred_ids
+            }) if allowed_cred_ids else []
+            payload = {
+                'ok': True,
+                'member': {
+                    'id': target.id,
+                    'username': target.username,
+                    'display_name': target.display_name or '',
+                    'note': target.note or '',
+                    'role': target.role,
+                    'role_label': '管理员' if target.is_admin else '普通成员',
+                    'is_admin': bool(target.is_admin),
+                    'is_active': bool(target.is_active),
+                    'team_label': target.effective_team_label,
+                    'detail_url': url_for('module_member_detail', user_id=target.id),
+                    'bindings': {
+                        'qq_bound': bool(qq_binding),
+                        'password_set': not bool(target.needs_password_setup),
+                    },
+                    'mail': {
+                        'granted_ids': [e.id for e in target.allowed_emails if e.id in accessible_map],
+                        'accessible': [{'id': e.id, 'display_name': e.display_name, 'email_address': e.email_address} for e in accessible],
+                        'extraction_preset': 'single_email' if target.chatgpt_single_email else 'normal',
+                    },
+                    'meeting': {
+                        'booking_enabled': bool(api['meeting_access_allowed'](target)),
+                        'granted_cred_ids': target_cred_ids,
+                        'team_creds': [
+                            {'id': c.id, 'label': c.account_label or f'团队会议账号 #{c.id}', 'is_default': bool(c.is_default)}
+                            for c in team_meeting_creds
+                        ],
+                    },
+                },
+            }
+            return jsonify(payload)
+        except Exception:
+            db.session.rollback()
+            current_app.logger.exception('api_member_panel_error user_id=%s', user_id)
+            return jsonify(ok=False, error='服务器处理成员详情时发生异常，请刷新重试。'), 500
+
+    @app.get('/admin/team/meetings')
+    @login_required
+    def team_meetings_hub():
+        mgmt = api['management_access']()
+        if not mgmt or not (mgmt.get('records') or mgmt.get('manager') or mgmt.get('notices')):
+            abort(403)
+        tab = request.args.get('tab', 'overview')
+        if tab not in {'overview', 'accounts', 'notifications'}:
+            tab = 'overview'
+        from meeting_scope import active_team, can_manage_team, team_credentials, teams_for
+        from models import MeetingBooking, MeetingNotification, Team
+
+        team = active_team(current_user)
+        can_manage = bool(current_user.is_system_admin or (team and can_manage_team(current_user, team)))
+        team_creds = team_credentials(team, include_disabled=True) if team else []
+        if not team and current_user.is_system_admin:
+            from models import MeetingCredential
+            team_creds = MeetingCredential.query.filter_by(scope_type='team').order_by(
+                MeetingCredential.scope_id, MeetingCredential.is_default.desc(), MeetingCredential.id
+            ).all()
+        cred_ids = [c.id for c in team_creds]
+
+        booking_query = MeetingBooking.query
+        if team:
+            if cred_ids:
+                booking_query = booking_query.filter(MeetingBooking.credential_id.in_(cred_ids))
+            else:
+                booking_query = booking_query.filter(MeetingBooking.id == -1)
+        elif not current_user.is_system_admin:
+            booking_query = booking_query.filter(MeetingBooking.id == -1)
+
+        recent_bookings = booking_query.options(joinedload(MeetingBooking.user)).order_by(
+            MeetingBooking.start_time.desc(), MeetingBooking.id.desc()
+        ).limit(30).all()
+        issue_statuses = ['failed', 'cancel_failed', 'update_failed', 'remote_unknown']
+        issue_bookings_count = booking_query.filter(MeetingBooking.status.in_(issue_statuses)).count()
+        total_bookings_count = booking_query.count()
+
+        notif_query = MeetingNotification.query.join(MeetingBooking, MeetingNotification.booking_id == MeetingBooking.id)
+        if team:
+            if cred_ids:
+                notif_query = notif_query.filter(MeetingBooking.credential_id.in_(cred_ids))
+            else:
+                notif_query = notif_query.filter(MeetingNotification.id == -1)
+        elif not current_user.is_system_admin:
+            notif_query = notif_query.filter(MeetingNotification.id == -1)
+        recent_notifications = notif_query.options(
+            joinedload(MeetingNotification.booking)
+        ).order_by(MeetingNotification.id.desc()).limit(30).all()
+        failed_notif_count = notif_query.filter(MeetingNotification.status == 'failed').count()
+
+        return render_template(
+            'team_meetings_hub.html',
+            active_tab=tab,
+            team=team,
+            can_manage=can_manage,
+            team_creds=team_creds,
+            recent_bookings=recent_bookings,
+            total_bookings_count=total_bookings_count,
+            issue_bookings_count=issue_bookings_count,
+            recent_notifications=recent_notifications,
+            failed_notif_count=failed_notif_count,
+            management_teams=teams_for(current_user).order_by(Team.name).all() if current_user.is_admin else [],
+        )

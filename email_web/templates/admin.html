@@ -22,7 +22,6 @@
     <a href="{{ url_for('admin_panel', panel='operations/backup') }}">数据保护</a>
     <a href="{{ url_for('admin_panel', panel='operations/performance') }}">性能诊断</a>
     {% endif %}
-    {% if gateway_console_visible %}<a href="{{ url_for('gateway.gateway_admin') }}">AI Gateway</a>{% endif %}
   </nav>
   {% endif %}
   {% else %}
@@ -34,7 +33,7 @@
     <span class="admin-heading-badge">{{ current_user.display_name or current_user.username }}</span>
   </div>
 
-  {% if config.MODULE_MANAGEMENT_ENABLED %}<nav class="admin-tabs" aria-label="业务管理"><a class="tab-btn" href="{{ url_for('module_members') }}">成员与团队</a>{% if current_user.is_system_admin %}<a class="tab-btn" href="{{ url_for('formula_management.page') }}">公式识别管理</a><a class="tab-btn" href="{{ url_for('ai_hub.admin_resets_page') }}">额度重置管理</a>{% endif %}<a class="tab-btn" href="{{ url_for('module_member_new') }}">新增成员与授权</a><a class="tab-btn" href="{{ url_for('module_management', module='mail') }}">邮件管理</a><a class="tab-btn" href="{{ url_for('module_management', module='meetings') }}">会议管理</a>{% if can_open_xiaoao_secretary() %}<a class="tab-btn" href="{{ url_for('secretary_center.page', entry='xiaoao') }}">我的个人秘书</a>{% endif %}{% if current_user.is_system_admin and config.SYSTEM_STATUS_ENABLED %}<a class="tab-btn" href="{{ url_for('system_center.page') }}">系统运维</a>{% endif %}</nav>{% endif %}
+  {% if config.MODULE_MANAGEMENT_ENABLED %}<nav class="admin-tabs" aria-label="业务管理"><a class="tab-btn" href="{{ url_for('module_members') }}">成员与团队</a><a class="tab-btn" href="{{ url_for('module_member_new') }}">新增成员与授权</a><a class="tab-btn" href="{{ url_for('module_management', module='mail') }}">邮件管理</a><a class="tab-btn" href="{{ url_for('module_management', module='meetings') }}">会议管理</a>{% if can_open_xiaoao_secretary() %}<a class="tab-btn" href="{{ url_for('secretary_center.page', entry='xiaoao') }}">我的个人秘书</a>{% endif %}{% if current_user.is_system_admin and config.SYSTEM_STATUS_ENABLED %}<a class="tab-btn" href="{{ url_for('system_center.page') }}">系统运维</a>{% endif %}</nav>{% endif %}
   <div class="admin-tabs">
     <a class="tab-btn" href="{{ url_for('meeting_overview') }}">会议总览与记录</a>
     <a class="tab-btn" href="{{ url_for('admin_meeting_notifications') }}">会议通知</a>
@@ -47,7 +46,6 @@
     <button class="tab-btn" onclick="switchTab('alerts', this)">告警邮箱</button>
     {% if current_user.is_system_admin %}<button class="tab-btn" onclick="switchTab('backup', this)">数据保护</button>{% endif %}
     {% if current_user.is_system_admin %}<button class="tab-btn" onclick="switchTab('performance', this)">性能诊断</button>{% endif %}
-    {% if gateway_console_visible %}<a class="tab-btn" href="{{ url_for('gateway.gateway_admin') }}">AI Gateway</a>{% endif %}
   </div>
 
   {% endif %}

@@ -1,98 +1,112 @@
 {% extends 'base.html' %}
 {% block title %}腾讯会议预约{% endblock %}
 {% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/meeting-space.css',v=1) }}">
+<script defer src="{{ url_for('static',filename='team-notice.js',v=2) }}"></script>
 <style>
 #start-group[hidden],#series-panel[hidden],#meeting-calendar[hidden]{display:none!important}
-.container:has(.meeting-wide){max-width:1440px;width:100%;margin-inline:auto}
-.meeting-wide{max-width:1400px;width:100%;padding:24px;box-sizing:border-box;margin-inline:auto}
-.meeting-top-bar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 16px;margin-bottom:14px;border-radius:12px;border:1px solid var(--site-border,#d4dbe5);background:var(--site-panel-alt,#f8fafc)}
-.meeting-context-chips{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;font-size:14px}
-.meeting-context-item{display:inline-flex;align-items:center;gap:6px}
-.meeting-context-label{font-size:12px;color:var(--site-muted,#5a6578)}
-.meeting-auth-badge{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600}
-.meeting-auth-badge.is-ok{background:rgba(16,185,129,.15);color:#047857}
-.meeting-auth-badge.is-checking{background:rgba(8,106,212,.14);color:#086ad4}
-.meeting-auth-badge.is-pending{background:rgba(217,119,6,.15);color:#b45309}
-.meeting-auth-badge.is-error{background:rgba(217,45,32,.15);color:#b42318}
+.container:has(.meeting-wide){max-width:1280px;width:100%;margin-inline:auto}
+.meeting-wide{max-width:1240px;width:100%;padding:28px 32px;box-sizing:border-box;margin-inline:auto}
+.meeting-top-bar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 18px;margin-bottom:16px;border-radius:16px;border:1px solid var(--site-border,rgba(15,23,42,.09));background:var(--site-panel-alt,#f1f3f7)}
+.meeting-context-chips{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;font-size:13.5px}
+.meeting-context-item{display:inline-flex;align-items:center;gap:7px}
+.meeting-context-label{font-size:12px;color:var(--site-muted,#64748b)}
+.meeting-auth-badge{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600}
+.meeting-auth-badge.is-ok{background:rgba(16,185,129,.14);color:#047857}
+.meeting-auth-badge.is-checking{background:var(--site-accent-soft,rgba(0,102,204,.1));color:var(--site-accent,#0066cc)}
+.meeting-auth-badge.is-pending{background:rgba(217,119,6,.14);color:#b45309}
+.meeting-auth-badge.is-error{background:rgba(217,45,32,.14);color:#b42318}
+html[data-site-theme="dark"] .meeting-auth-badge.is-ok{background:rgba(16,185,129,.18);color:#6ee7b7}
+html[data-site-theme="dark"] .meeting-auth-badge.is-pending{background:rgba(245,158,11,.18);color:#fcd34d}
+html[data-site-theme="dark"] .meeting-auth-badge.is-error{background:rgba(248,113,113,.18);color:#fca5a5}
 .meeting-top-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .meeting-inline-switch{display:inline-flex;align-items:center;gap:6px;margin:0}
-.meeting-inline-switch select{width:auto;min-width:130px;padding:4px 8px;height:32px;font-size:13px}
-.meeting-subnav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 14px}
-.meeting-subnav .btn{width:auto;margin:0}
-.meeting-next-card{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin:0 0 14px;padding:16px 18px}
-.meeting-next-eyebrow{display:inline-block;font-size:12px;font-weight:600;color:var(--site-accent,#086ad4);margin-bottom:4px}
-.meeting-next-card h3{margin:0 0 4px}
-.meeting-next-time{margin:0 0 4px;font-size:14px;color:var(--site-muted,#5a6578)}
-.meeting-next-code{margin:0}
+.meeting-inline-switch select{width:auto;min-width:130px;padding:4px 10px;height:32px;font-size:13px;border-radius:10px}
+.meeting-subnav{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0 18px}
+.meeting-subnav .btn{width:auto;margin:0;border-radius:999px;font-size:12px;padding:6px 12px;min-height:32px}
+.meeting-next-card{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin:0 0 16px;padding:18px 22px;border-radius:18px;border:1px solid var(--site-border,rgba(15,23,42,.09));background:var(--site-panel-alt,#f1f3f7)}
+.meeting-next-eyebrow{display:inline-block;font-size:12px;font-weight:600;letter-spacing:.03em;color:var(--site-accent,#0066cc);margin-bottom:4px}
+.meeting-next-card h3{margin:0 0 4px;font-size:17px;font-weight:650;letter-spacing:-.015em}
+.meeting-next-time{margin:0 0 4px;font-size:13.5px;color:var(--site-muted,#64748b);font-variant-numeric:tabular-nums}
+.meeting-next-code{margin:0;font-variant-numeric:tabular-nums}
 .meeting-next-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .meeting-next-actions .btn{width:auto;margin:0}
-.meeting-workspace{display:grid;grid-template-columns:minmax(330px,.85fr) minmax(440px,1.15fr);gap:24px;align-items:start}
-.meeting-step-label{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:999px;background:rgba(8,106,212,.12);color:#086ad4;font-size:12px;font-weight:700;margin-right:6px}
-.meeting-topic-pills{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 8px}
-.quick-title-pill{min-height:30px!important;padding:4px 11px!important;font-size:12px!important;border-radius:999px!important;border:1px solid var(--site-border,#c8d1de)!important;background:var(--site-panel,#fff)!important;color:var(--site-text,#182133)!important;cursor:pointer;width:auto!important;margin:0!important}
-.quick-title-pill.is-active{background:#086ad4!important;border-color:#086ad4!important;color:#fff!important;font-weight:600}
+.meeting-workspace{display:grid;grid-template-columns:minmax(330px,.88fr) minmax(440px,1.12fr);gap:24px;align-items:start}
+.meeting-controls,.meeting-calendar-column{border-radius:20px;padding:24px}
+.meeting-step-label{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:999px;background:var(--site-accent-soft,rgba(0,102,204,.1));color:var(--site-accent,#0066cc);font-size:12px;font-weight:700;margin-right:7px}
+.meeting-topic-pills{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}
+.quick-title-pill{min-height:32px!important;padding:5px 13px!important;font-size:12.5px!important;font-weight:500!important;border-radius:999px!important;border:1px solid var(--site-border-strong,rgba(15,23,42,.14))!important;background:var(--site-panel,#fff)!important;color:var(--site-text-secondary,#475569)!important;cursor:pointer;width:auto!important;margin:0!important;transition:all .15s ease}
+.quick-title-pill:hover{border-color:var(--site-accent,#0066cc)!important;color:var(--site-text,#0f172a)!important}
+.quick-title-pill.is-active{background:#0066cc!important;border-color:#0066cc!important;color:#fff!important;font-weight:600!important}
 .meeting-controls .btn{width:auto}
+.meeting-controls #submit-meeting{min-height:46px;padding:11px 26px;font-size:15px;font-weight:600;border-radius:999px;background:linear-gradient(135deg,#2b8aff,#0062d6)!important;border-color:transparent!important;box-shadow:0 4px 14px rgba(0,98,214,.22)}
+.meeting-controls #submit-meeting:hover:not(:disabled){background:linear-gradient(135deg,#1d7df5,#0054bc)!important;box-shadow:0 6px 18px rgba(0,98,214,.3);transform:translateY(-1px)}
 .meeting-shortcuts{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 .meeting-shortcuts .btn{width:auto;margin:0}
-.meeting-progress{margin:14px 0;padding:14px 16px;border:1px solid rgba(120,255,195,.28);border-radius:12px;background:rgba(25,75,55,.22)}
+.meeting-progress{margin:16px 0;padding:16px 18px;border:1px solid var(--site-border-strong,rgba(15,23,42,.12));border-radius:16px;background:var(--site-panel-alt,#f1f3f7)}
 .meeting-progress-head{display:flex;justify-content:space-between;gap:12px;align-items:center}
-.meeting-progress-head strong{color:#baffdf}
-.meeting-progress-head span{font-size:12px;color:rgba(255,255,255,.55)}
-.meeting-progress-track{height:7px;margin:11px 0 8px;border-radius:99px;overflow:hidden;background:rgba(255,255,255,.1)}
-.meeting-progress-track span{display:block;height:100%;width:20%;border-radius:inherit;background:linear-gradient(90deg,#78ffc3,#00ff88);transition:width .35s ease}
-.meeting-progress p{margin:0 0 10px;line-height:1.5}
+.meeting-progress-head strong{color:var(--site-accent,#0066cc);font-size:14px}
+.meeting-progress-head span{font-size:12px;color:var(--site-muted,#64748b);font-variant-numeric:tabular-nums}
+.meeting-progress-track{height:6px;margin:12px 0 9px;border-radius:99px;overflow:hidden;background:var(--site-border,rgba(15,23,42,.08))}
+.meeting-progress-track span{display:block;height:100%;width:20%;border-radius:inherit;background:linear-gradient(90deg,#2b8aff,#0062d6);transition:width .35s ease}
+.meeting-progress p{margin:0 0 10px;line-height:1.55;font-size:13px}
 .meeting-progress .btn{margin:0;width:auto}
-.calendar-days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:10px 0}
-.calendar-days button,.calendar-slots button{background:var(--site-panel-alt,#f4f6fa);color:var(--site-text,#182133);border:1px solid var(--site-border,#d4dbe5);border-radius:8px;padding:7px 4px;cursor:pointer;font-variant-numeric:tabular-nums;transition:border-color .15s,background .15s}
-.calendar-days button:hover:not(:disabled),.calendar-slots button:hover:not(:disabled){border-color:#086ad4}
-.calendar-days button:disabled{opacity:.35;cursor:not-allowed}
-.calendar-days .today{border-color:#d97706;background:rgba(245,158,11,.15);color:#9a3412;font-weight:700}
-.calendar-days .selected{border-color:#086ad4;background:rgba(8,106,212,.14);color:#086ad4;font-weight:700}
-.calendar-selection-banner{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin:12px 0 10px;padding:10px 12px;border-radius:10px;background:rgba(8,106,212,.08);border:1px solid rgba(8,106,212,.25);color:var(--site-text,#182133);font-size:13px}
-.calendar-selection-banner strong{color:#086ad4;font-variant-numeric:tabular-nums}
-.calendar-duration-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px}
-.calendar-duration-label{font-size:12px;color:var(--site-muted,#5a6578);margin-right:2px}
-.cal-dur-pill{min-height:30px!important;padding:4px 10px!important;font-size:12px!important;border-radius:999px!important;border:1px solid var(--site-border,#c8d1de)!important;background:var(--site-panel,#fff)!important;color:var(--site-text,#182133)!important;cursor:pointer;width:auto!important;margin:0!important}
-.cal-dur-pill.is-active{background:#086ad4!important;border-color:#086ad4!important;color:#fff!important;font-weight:600}
-.slot-section{margin-top:10px}
-.slot-section-head{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:600;color:var(--site-muted,#5a6578);margin-bottom:6px}
+.calendar-days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin:12px 0}
+.calendar-days button,.calendar-slots button{background:var(--site-panel,#fff);color:var(--site-text,#0f172a);border:1px solid var(--site-border,rgba(15,23,42,.1));border-radius:10px;padding:7px 4px;cursor:pointer;font-variant-numeric:tabular-nums;transition:border-color .15s ease,background-color .15s ease,color .15s ease}
+.calendar-days button:hover:not(:disabled),.calendar-slots button:hover:not(:disabled){border-color:var(--site-accent,#0066cc);background:var(--site-accent-soft,rgba(0,102,204,.07))}
+.calendar-days button:disabled{opacity:.38;cursor:not-allowed}
+.calendar-days .today{border-color:#d97706;background:rgba(245,158,11,.13);color:#9a3412;font-weight:700}
+.calendar-days .selected{border-color:var(--site-accent,#0066cc);background:var(--site-accent-soft,rgba(0,102,204,.12));color:var(--site-accent,#0066cc);font-weight:700}
+.calendar-selection-banner{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin:14px 0 12px;padding:11px 14px;border-radius:12px;background:var(--site-accent-soft,rgba(0,102,204,.08));border:1px solid rgba(0,102,204,.22);color:var(--site-text,#0f172a);font-size:13px}
+.calendar-selection-banner strong{color:var(--site-accent,#0066cc);font-variant-numeric:tabular-nums}
+.calendar-duration-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px}
+.calendar-duration-label{font-size:12px;color:var(--site-muted,#64748b);margin-right:2px}
+.cal-dur-pill{min-height:30px!important;padding:4px 11px!important;font-size:12px!important;border-radius:999px!important;border:1px solid var(--site-border-strong,rgba(15,23,42,.14))!important;background:var(--site-panel,#fff)!important;color:var(--site-text-secondary,#475569)!important;cursor:pointer;width:auto!important;margin:0!important}
+.cal-dur-pill.is-active{background:#0066cc!important;border-color:#0066cc!important;color:#fff!important;font-weight:600!important}
+.slot-section{margin-top:12px}
+.slot-section-head{display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:600;color:var(--site-muted,#64748b);margin-bottom:7px}
 .slot-section-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;user-select:none;-webkit-user-select:none}
-.slot-early-toggle{background:none!important;border:0!important;padding:2px 4px!important;color:var(--site-accent,#086ad4)!important;font-size:12px!important;cursor:pointer;min-height:auto!important;width:auto!important;margin:0!important}
-.calendar-slots button.selected,.calendar-slots button.drag-preview{border:2px solid #086ad4;background:rgba(8,106,212,.16);color:#086ad4;font-weight:700}
-.calendar-slots button:disabled{color:var(--site-danger,#b42318);background:rgba(190,50,50,.12);cursor:not-allowed}
-.calendar-slots button.buffer:disabled{color:#b45309;border-color:rgba(217,119,6,.45);background:repeating-linear-gradient(-45deg,rgba(245,158,11,.14),rgba(245,158,11,.14) 5px,rgba(245,158,11,.05) 5px,rgba(245,158,11,.05) 10px)}
-.calendar-slots button.past:disabled{color:#8a919c;background:rgba(150,150,150,.08);opacity:.45}
+.slot-early-toggle{background:none!important;border:0!important;padding:2px 4px!important;color:var(--site-accent,#0066cc)!important;font-size:12px!important;cursor:pointer;min-height:auto!important;width:auto!important;margin:0!important}
+.calendar-slots button.selected,.calendar-slots button.drag-preview{border:2px solid var(--site-accent,#0066cc);background:var(--site-accent-soft,rgba(0,102,204,.14));color:var(--site-accent,#0066cc);font-weight:700}
+.calendar-slots button:disabled{color:var(--site-danger,#b42318);background:rgba(190,50,50,.1);cursor:not-allowed}
+.calendar-slots button.buffer:disabled{color:#b45309;border-color:rgba(217,119,6,.45);background:repeating-linear-gradient(-45deg,rgba(245,158,11,.13),rgba(245,158,11,.13) 5px,rgba(245,158,11,.04) 5px,rgba(245,158,11,.04) 10px)}
+.calendar-slots button.past:disabled{color:var(--site-muted,#94a3b8);background:rgba(148,163,184,.08);opacity:.48}
 .calendar-toolbar{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .calendar-slots button{font-size:12px}
-.calendar-days span{font-size:12px;text-align:center;color:var(--site-muted,#5a6578)}
-.calendar-legend{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;font-size:12px;color:var(--site-muted,#5a6578);margin-top:10px}
+.calendar-days span{font-size:12px;font-weight:500;text-align:center;color:var(--site-muted,#64748b)}
+.calendar-legend{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;font-size:12px;color:var(--site-muted,#64748b);margin-top:12px}
 .calendar-legend span{display:inline-flex;align-items:center;gap:5px}
 .calendar-legend i{display:inline-block;width:12px;height:12px;border-radius:3px}
-.my-meetings-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:28px 0 12px}
-#my-meetings{margin:0;scroll-margin-top:135px}
-#meeting-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.meeting-card{margin:0;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;min-width:0;overflow-wrap:anywhere}
+.my-meetings-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:32px 0 14px;padding-top:20px;border-top:1px solid var(--site-border,rgba(15,23,42,.08))}
+#my-meetings{margin:0;font-size:18px;font-weight:650;letter-spacing:-.02em;scroll-margin-top:135px}
+#meeting-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.meeting-card{margin:0;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;min-width:0;overflow-wrap:anywhere;border-radius:16px;padding:18px 20px;transition:border-color .16s ease,box-shadow .16s ease}
+.meeting-card:hover{border-color:var(--site-border-strong,rgba(15,23,42,.15))!important;box-shadow:var(--site-shadow-sm)}
 .meeting-card-body{flex:1 1 240px;min-width:0}
 .meeting-card-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.meeting-status-pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(100,116,139,.14);color:var(--site-muted,#475569)}
-.meeting-status-pill.is-confirmed{background:rgba(16,185,129,.15);color:#047857}
-.meeting-status-pill.is-remote_unknown,.meeting-status-pill.is-cancel_failed,.meeting-status-pill.is-update_failed,.meeting-status-pill.is-reconciling{background:rgba(217,119,6,.16);color:#b45309}
-.meeting-status-pill.is-failed{background:rgba(217,45,32,.15);color:#b42318}
-.meeting-card-links{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}
+.meeting-status-pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600;background:rgba(100,116,139,.13);color:var(--site-muted,#475569)}
+.meeting-status-pill.is-confirmed{background:rgba(16,185,129,.14);color:#047857}
+.meeting-status-pill.is-remote_unknown,.meeting-status-pill.is-cancel_failed,.meeting-status-pill.is-update_failed,.meeting-status-pill.is-reconciling{background:rgba(217,119,6,.15);color:#b45309}
+.meeting-status-pill.is-failed{background:rgba(217,45,32,.14);color:#b42318}
+html[data-site-theme="dark"] .meeting-status-pill.is-confirmed{background:rgba(16,185,129,.18);color:#6ee7b7}
+html[data-site-theme="dark"] .meeting-status-pill.is-remote_unknown,html[data-site-theme="dark"] .meeting-status-pill.is-cancel_failed,html[data-site-theme="dark"] .meeting-status-pill.is-update_failed,html[data-site-theme="dark"] .meeting-status-pill.is-reconciling{background:rgba(245,158,11,.18);color:#fcd34d}
+html[data-site-theme="dark"] .meeting-status-pill.is-failed{background:rgba(248,113,113,.18);color:#fca5a5}
+.meeting-card-links{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
 .meeting-card-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .meeting-wide [hidden]{display:none!important}
-@media(max-width:980px){.meeting-workspace{grid-template-columns:1fr}#meeting-list{grid-template-columns:1fr}.meeting-wide{padding:16px}.meeting-top-bar{padding:12px}}
+@media(max-width:980px){.meeting-workspace{grid-template-columns:1fr}#meeting-list{grid-template-columns:1fr}.meeting-wide{padding:18px}.meeting-top-bar{padding:12px 14px}.meeting-controls,.meeting-calendar-column{padding:18px}}
 @media(max-width:520px){.slot-section-grid{grid-template-columns:repeat(4,1fr)}.meeting-inline-switch select{min-width:110px}}
 </style>
 <div class="glass-panel dashboard-panel meeting-wide">
+  <div class="manage-head"><h1>预约腾讯会议</h1><a href="{{ url_for('meeting_overview',scope='mine') }}">查看会议历史 →</a></div>
   <header class="meeting-top-bar" aria-label="当前团队与腾讯会议账号状态">
     <div class="meeting-context-chips">
       <div class="meeting-context-item">
         <span class="meeting-context-label">当前团队</span>
-        <strong id="meeting-current-team">{{ meeting_team.name if meeting_team else ('平台默认环境' if current_user.is_system_admin else '个人账号') }}</strong>
+        <strong id="meeting-current-team">{{ meeting_team.name if meeting_team else ('本机默认环境' if current_user.is_system_admin else '个人账号') }}</strong>
       </div>
       <div class="meeting-context-item">
-        <span class="meeting-context-label">当前平台账号</span>
+        <span class="meeting-context-label">当前账号</span>
         <strong id="meeting-current-account">{{ meeting_account_display }}</strong>
       </div>
       <div class="meeting-context-item">
@@ -101,12 +115,12 @@
       </div>
     </div>
     <div class="meeting-top-controls">
-      {% if meeting_teams %}
+      {% if meeting_teams|length > 1 or (current_user.is_system_admin and meeting_teams) %}
       <form method="post" action="{{ url_for('switch_meeting_team') }}" class="meeting-inline-switch">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label for="meeting-team-id" class="meeting-context-label">切换团队</label>
         <select id="meeting-team-id" name="team_id" class="form-control" required>
-          {% if current_user.is_system_admin %}<option value="platform" {% if not meeting_team %}selected{% endif %}>平台默认环境</option>{% endif %}
+          {% if current_user.is_system_admin %}<option value="platform" {% if not meeting_team %}selected{% endif %}>本机默认环境</option>{% endif %}
           {% for team in meeting_teams %}<option value="{{ team.id }}" {% if meeting_team and meeting_team.id == team.id %}selected{% endif %}>{{ team.name }}</option>{% endfor %}
         </select>
         <button type="submit" class="btn btn-xs btn-outline">切换团队</button>
@@ -135,64 +149,20 @@
   </form>
   {% endif %}
 
-  <div id="meeting-next">{% include "meeting_next.html" %}</div>
+  <div id="meeting-next" class="next-summary">{% include "meeting_next.html" %}</div>
 
   <nav class="meeting-subnav" aria-label="会议次级导航">
     <a class="btn btn-xs btn-outline" href="#my-meetings">我的会议</a>
-    <a class="btn btn-xs btn-outline" href="{{ url_for('personal_meeting_history') }}">查看会议历史</a>
+
     {% if config.MEETING_SERIES_ENABLED and meeting_series_allowed %}<a class="btn btn-xs btn-outline" href="{{ url_for('meeting_series_page') }}">周期会议</a>{% endif %}
     {% if can_bind_team %}
     {% set binding_action = {'team_unbound': '扫码绑定团队腾讯会议', 'authorization_expired': '重新授权团队腾讯会议'}.get(meeting_issue[0]) if meeting_issue else none %}
     <a class="btn btn-xs{{ '' if binding_action else ' btn-outline' }}" href="{{ url_for('meeting_team_account') }}{{ '#team-meeting-oauth-btn' if binding_action else '' }}">{{ binding_action or '管理团队账号与授权' }}</a>
     {% endif %}
-    {% if current_user.is_admin and config.MODULE_MANAGEMENT_ENABLED %}<a class="btn btn-xs btn-outline" href="{{ url_for('module_management', module='meetings') }}">会议管理</a>{% endif %}
-    {% if current_user.is_system_admin %}<a class="btn btn-xs btn-outline" href="{{ url_for('meeting_overview') }}">会议总览与记录</a>{% endif %}
+    {% if current_user.is_admin and config.MODULE_MANAGEMENT_ENABLED %}<a class="btn btn-xs btn-outline" href="{{ url_for('module_management',module='meetings') }}">成员与权限</a>{% endif %}
+    {% if management.records %}<a class="btn btn-xs btn-outline" href="{{ url_for('meeting_overview') }}">会议管理</a>{% endif %}
+
   </nav>
-
-  {% if meeting_auth_manage_allowed %}
-  <details class="meeting-account-settings">
-    <summary>平台账号授权与健康状态 <span class="badge" id="meeting-auth-status">检查中</span></summary>
-    <section class="section-box" style="margin:10px 0 14px">
-      <div class="section-heading-row">
-        <div>
-          <h3>腾讯会议授权</h3>
-          <p id="meeting-risk-health" class="hint">账号保护状态检查中…</p>
-          <p class="hint">授权仅在账号登录异常时使用。请在腾讯会议授权页选择平台专用账号扫码生效。</p>
-        </div>
-      </div>
-      <button class="btn btn-sm" id="meeting-auth-start" type="button">更换账号 / 重新授权</button>
-      <a class="btn btn-sm hidden" id="meeting-auth-link" target="_blank" rel="noopener">打开腾讯会议授权</a>
-      <p class="hint" id="meeting-auth-message"></p>
-    </section>
-  </details>
-  {% elif can_bind_team and meeting_team %}
-  <details class="meeting-account-settings" style="margin-bottom:12px;">
-    <summary>账号保护与健康监控</summary>
-    <p id="meeting-risk-health" class="hint" style="margin:8px 0 0;">正在读取团队账号保护状态…</p>
-  </details>
-  {% endif %}
-
-  {% if meeting_oauth_operator and not meeting_auth_manage_allowed %}
-  <details class="meeting-account-settings">
-    <summary>账号授权恢复</summary>
-    <form id="meeting-oauth-recovery">
-      <label for="meeting-oauth-recovery-code">邮件恢复码</label>
-      <input id="meeting-oauth-recovery-code" class="form-control" autocomplete="one-time-code" required>
-      <button class="btn btn-sm" type="submit">验证恢复码</button>
-      <p class="hint" id="meeting-oauth-recovery-result" role="status"></p>
-    </form>
-  </details>
-  {% endif %}
-
-  {% if current_user.role == 'user' and meeting_teams %}
-  <details class="hint" style="margin-bottom:10px;"><summary>使用邀请码加入其他团队</summary>
-    <form method="get" action="{{ url_for('join_team_by_code') }}" class="meeting-shortcuts">
-      <label for="meeting-invite-code">团队邀请码</label>
-      <input id="meeting-invite-code" name="code" maxlength="13" required>
-      <button type="submit" class="btn btn-xs btn-outline">验证邀请码</button>
-    </form>
-  </details>
-  {% endif %}
 
   {% if independent_needs_meeting %}
   <section class="section-box" style="margin:14px 0;padding:18px;">
@@ -210,7 +180,7 @@
   </section>
   {% else %}
   {% if not meeting_service_enabled %}
-  <div class="alert alert-warning" role="status">腾讯会议预约服务当前未启用，请联系系统管理员。</div>
+  <div class="alert alert-warning" role="status">腾讯会议预约服务当前未启用，请联系部署管理员。</div>
   {% elif not meeting_enabled and not meeting_issue %}
   <div class="alert alert-warning" role="status">当前账号没有会议预约权限，请联系管理员核对授权。</div>
   {% endif %}
@@ -270,23 +240,14 @@
         {% if meeting_enabled %}
         <p id="meeting-time-conflict" class="alert alert-warning" role="status" tabindex="-1" hidden></p>
         <div id="meeting-time-alternatives" class="meeting-shortcuts" role="group" aria-label="可选预约时段" hidden></div>
+        <div class="preset-tools"><button type="button" class="nt-link" id="save-preset">保存为常用设置</button><button type="button" class="nt-link" id="use-preset" hidden>套用常用设置</button><button type="button" class="nt-link" id="remove-preset" hidden>删除设置</button><small role="status" id="preset-status"></small></div>
+        <p class="hint" id="scope-hint">仅检查本站已登记的日程，不含外部日历。</p>
         <p id="meeting-draft-notice" class="hint" hidden>已恢复当前团队下保存的草稿时间和主题，请核对后提交。</p>
-        {% if meeting_recipients %}
-        <details class="section-box" open>
-          <summary>邮件通知参会人</summary>
-          {% if meeting_admins %}
-          <label for="recipient-admin">按管理员筛选</label>
-          <select class="form-control" id="recipient-admin">
-            <option value="">全部</option>
-            {% for admin in meeting_admins %}<option value="{{ admin.id }}">{{ admin.display_name or admin.username }}</option>{% endfor %}
-          </select>
-          {% endif %}
-          {% for person in meeting_recipients %}
-          <label class="recipient-option" data-admin-id="{{ person.id if person.role == 'admin' else person.parent_admin_id or '' }}">
-            <input type="checkbox" name="recipient_user_ids" value="{{ person.id }}"> {{ person.label }}
-          </label>
-          {% endfor %}
+        {% if meeting_team and meeting_credential %}
+        <details class="meeting-note"><summary>添加会议说明</summary>
+          <textarea class="form-control" id="meeting-description" rows="3" maxlength="500" aria-label="会议说明" placeholder="议程或准备事项，将随邮件和 QQ 通知发送"></textarea>
         </details>
+        <details id="team-picker" data-notice="book" data-team="{{ meeting_team.id }}"><summary>会议通知　加载中…</summary></details>
         {% endif %}
         {% endif %}
         <button class="btn" id="submit-meeting" type="submit" {% if not meeting_enabled %}disabled{% endif %}>预约一次</button>
@@ -313,7 +274,7 @@
 
     <aside class="meeting-calendar-column">
       <section id="meeting-calendar" class="section-box" style="margin:0">
-        <h3 style="margin-top:0;"><span class="meeting-step-label">4</span>当前团队时间占用（北京时间）</h3>
+        <h3 style="margin-top:0;">团队日程 · 北京时间</h3>
         <div class="calendar-toolbar">
           <button type="button" class="btn btn-xs" id="calendar-prev">上月</button>
           <strong id="calendar-month"></strong>
@@ -358,6 +319,51 @@
     <button type="button" class="btn btn-xs btn-outline" id="meeting-progress-refresh">立即刷新</button>
   </div>
 
+  {% if meeting_auth_manage_allowed %}
+  <details class="meeting-account-settings">
+    <summary>会议账号授权与健康状态 <span class="badge" id="meeting-auth-status">检查中</span></summary>
+    <section class="section-box" style="margin:10px 0 14px">
+      <div class="section-heading-row">
+        <div>
+          <h3>腾讯会议授权</h3>
+          <p id="meeting-risk-health" class="hint">账号保护状态检查中…</p>
+          <p class="hint">授权仅在账号登录异常时使用。请在腾讯会议授权页选择自己的会议账号扫码生效。</p>
+        </div>
+      </div>
+      <button class="btn btn-sm" id="meeting-auth-start" type="button">更换账号 / 重新授权</button>
+      <a class="btn btn-sm hidden" id="meeting-auth-link" target="_blank" rel="noopener">打开腾讯会议授权</a>
+      <p class="hint" id="meeting-auth-message"></p>
+    </section>
+  </details>
+  {% elif can_bind_team and meeting_team %}
+  <details class="meeting-account-settings" style="margin-bottom:12px;">
+    <summary>账号保护与健康监控</summary>
+    <p id="meeting-risk-health" class="hint" style="margin:8px 0 0;">正在读取团队账号保护状态…</p>
+  </details>
+  {% endif %}
+
+  {% if meeting_oauth_operator and not meeting_auth_manage_allowed %}
+  <details class="meeting-account-settings">
+    <summary>账号授权恢复</summary>
+    <form id="meeting-oauth-recovery">
+      <label for="meeting-oauth-recovery-code">邮件恢复码</label>
+      <input id="meeting-oauth-recovery-code" class="form-control" autocomplete="one-time-code" required>
+      <button class="btn btn-sm" type="submit">验证恢复码</button>
+      <p class="hint" id="meeting-oauth-recovery-result" role="status"></p>
+    </form>
+  </details>
+  {% endif %}
+
+  {% if current_user.role == 'user' and meeting_teams %}
+  <details class="hint" style="margin-bottom:10px;"><summary>使用邀请码加入其他团队</summary>
+    <form method="get" action="{{ url_for('join_team_by_code') }}" class="meeting-shortcuts">
+      <label for="meeting-invite-code">团队邀请码</label>
+      <input id="meeting-invite-code" name="code" maxlength="13" required>
+      <button type="submit" class="btn btn-xs btn-outline">验证邀请码</button>
+    </form>
+  </details>
+  {% endif %}
+
   <div class="my-meetings-head">
     <div>
       <h3 id="my-meetings" tabindex="-1">我的会议</h3>
@@ -369,6 +375,6 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="{{ url_for('static', filename='meeting.js', v='meeting-ux-11') }}" defer></script>
+<script src="{{ url_for('static', filename='meeting.js', v='meeting-ux-16') }}" defer></script>
 <script src="{{ url_for('static', filename='member-guidance.js') }}" defer></script>
 {% endblock %}

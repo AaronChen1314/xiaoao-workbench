@@ -498,12 +498,21 @@ def _archive_scope_cli_state(
     source_dirs=None,
     credential_id: int | None = None,
     create_new: bool = False,
+    actor_id: int | None = None,
 ):
     from models import MeetingBooking, MeetingCredential, Team, db
     from sqlalchemy import or_
 
     _lock_account_binding()
-    if scope_type == "team" and not Team.query.filter_by(id=scope_id, status="active").first():
+    if actor_id is not None:
+        from models import User
+        from meeting_scope import can_manage_team
+        actor = User.query.populate_existing().filter_by(id=actor_id).with_for_update().first()
+        if not actor or not actor.is_active or (
+            scope_type == "user" and (actor.id != scope_id or not actor.is_independent_user)
+        ) or (scope_type == "team" and not can_manage_team(actor, db.session.get(Team, scope_id))):
+            raise ScopedAccountConflict("账号归属已变化，请在个人中心或当前团队重新确认授权。")
+    if scope_type == "team" and not Team.query.filter_by(id=scope_id, status="active").with_for_update().first():
         raise ScopedAccountConflict("目标团队已停用。")
     cred = _resolve_target_credential(scope_type, scope_id, credential_id=credential_id, create_new=create_new)
     if credential_id is not None and cred is None:
@@ -532,16 +541,9 @@ def _archive_scope_cli_state(
     )
     if cred:
         others = others.filter(MeetingCredential.id != cred.id)
-    if any((other.open_id == open_id or (other.encrypted_cli_config and _archived_open_id(other) == open_id)) for other in others):
-        raise ScopedAccountConflict("此腾讯会议账号已绑定其他团队或账号，请使用独立账号。")
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:gz") as archive:
-        for item in data.rglob("*"):
-            if item.is_file() and not item.is_symlink() and item.stat().st_size <= 2 * 1024 * 1024:
-                archive.add(item, arcname="data/" + str(item.relative_to(data)))
-        for item in cfg.rglob("*"):
-            if item.is_file() and not item.is_symlink() and item.stat().st_size <= 2 * 1024 * 1024:
-                archive.add(item, arcname="config/" + str(item.relative_to(cfg)))
+    if any((other.open_id == open_id or (not other.open_id and other.encrypted_cli_config and _archived_open_id(other) == open_id)) for other in others):
+        raise ScopedAccountConflict("该账号已有绑定。请原持有人打开「个人中心 → 处理个人绑定或转入团队」，或由系统管理员在「会议总览 → 腾讯会议账号绑定与解绑」核对。")
+    payload = _pack_scoped_cli(cfg, data, open_id)
     if cred is None:
         has_default = MeetingCredential.query.filter_by(
             scope_type=scope_type, scope_id=int(scope_id), is_default=True, is_enabled=True
@@ -555,7 +557,7 @@ def _archive_scope_cli_state(
         db.session.add(cred)
     now = datetime.utcnow()
     cred.provider_mode = "tmeet_oauth"
-    cred.set_cli_config(base64.b64encode(buf.getvalue()).decode("ascii"))
+    cred.set_cli_config(payload)
     cred.open_id = open_id
     cred.auth_status = "authenticated"
     cred.is_enabled = True
@@ -569,6 +571,18 @@ def _archive_scope_cli_state(
     cred.last_success_at = now
     db.session.commit()
     return cred
+
+
+def _pack_scoped_cli(cfg, data, open_id):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as archive:
+        for root, name in ((cfg, "config"), (data, "data")):
+            for item in root.rglob("*"):
+                if item.suffix == ".enc" and item.name != open_id + ".enc":
+                    continue
+                if item.is_file() and not item.is_symlink() and item.stat().st_size <= 2 * 1024 * 1024:
+                    archive.add(item, arcname=name + "/" + item.relative_to(root).as_posix())
+    return base64.b64encode(buf.getvalue()).decode("ascii")
 
 
 def _restore_scope_cli_state(scope_type: str, scope_id: int, *, force=False, credential_id: int | None = None) -> None:
@@ -622,6 +636,7 @@ def _scoped_reader(
     stage,
     credential_id: int | None = None,
     create_new: bool = False,
+    actor_id: int | None = None,
 ):
     deadline = threading.Timer(_AUTH_TIMEOUT_SECONDS, proc.kill)
     deadline.daemon = True
@@ -654,6 +669,7 @@ def _scoped_reader(
                         source_dirs=(staged / "config", staged / "data"),
                         credential_id=credential_id,
                         create_new=create_new,
+                        actor_id=actor_id,
                     )
                     _restore_scope_cli_state(*scope_info, force=True, credential_id=cred.id)
                     saved_cred_id = cred.id
@@ -676,6 +692,7 @@ def _scoped_reader(
                 return
             _scoped_states[state_key] = {
                 "status": "failed",
+                "failed_at": datetime.utcnow().isoformat(),
                 "url": None,
                 "error": str(exc) if isinstance(exc, ScopedAccountConflict) else "授权处理失败，请重新生成授权链接。",
             }
@@ -685,13 +702,19 @@ def _scoped_reader(
 
 
 def start_for_scope(scope_type: str, scope_id: int, *, reauthorize: bool = False, credential_id: int | None = None, create_new: bool = False) -> dict:
-    from flask import current_app
+    from flask import current_app, has_request_context
+    from flask_login import current_user
+    actor_id = current_user.id if has_request_context() and current_user.is_authenticated else None
 
     scope_info = (scope_type, int(scope_id))
     state_key = _scope_state_key(scope_type, scope_id, credential_id=credential_id, create_new=create_new)
     cred = _resolve_target_credential(scope_type, scope_id, credential_id=credential_id, create_new=create_new)
     if credential_id is not None and cred is None:
         return {"status": "failed", "url": None, "started_at": None, "error": "未找到目标腾讯会议账号。"}
+    if not cred and not create_new:
+        from meeting_binding import previously_detached
+        if previously_detached(*scope_info):
+            reauthorize = True
     env = credential_env(cred.id) if cred and cred.id else scope_env(*scope_info)
     with _lock:
         current = _scoped_states.get(state_key)
@@ -704,7 +727,7 @@ def start_for_scope(scope_type: str, scope_id: int, *, reauthorize: bool = False
         if not reauthorize and not create_new:
             checked = check_cli(executable, environment=env)
             if checked.get("status") == "authenticated":
-                archived = _archive_scope_cli_state(*scope_info, checked.get("account"), credential_id=cred.id if cred else None)
+                archived = _archive_scope_cli_state(*scope_info, checked.get("account"), credential_id=cred.id if cred else None, actor_id=actor_id)
                 state = {"status": "authenticated", "url": None, "started_at": None, "error": None, "account": checked.get("account"), "credential_id": archived.id}
                 _scoped_states[state_key] = state
                 return dict(state)
@@ -741,7 +764,7 @@ def start_for_scope(scope_type: str, scope_id: int, *, reauthorize: bool = False
         _scoped_states[state_key] = state
         threading.Thread(
             target=_scoped_reader,
-            args=(proc, current_app._get_current_object(), scope_info, state_key, env, stage, cred.id if cred else None, create_new),
+            args=(proc, current_app._get_current_object(), scope_info, state_key, env, stage, cred.id if cred else None, create_new, actor_id),
             daemon=True,
         ).start()
         return dict(state)
@@ -753,12 +776,24 @@ def status_for_scope(scope_type: str, scope_id: int, *, credential_id: int | Non
     scope_info = (scope_type, int(scope_id))
     state_key = _scope_state_key(scope_type, scope_id, credential_id=credential_id, create_new=create_new)
     cred = _resolve_target_credential(scope_type, scope_id, credential_id=credential_id, create_new=create_new)
+    if not cred and not create_new:
+        from meeting_binding import previously_detached
+        if previously_detached(*scope_info):
+            with _lock:
+                prior = _scoped_states.get(state_key, {})
+                if prior.get("status") in {"starting", "awaiting_authorization", "failed"}:
+                    return dict(prior)
+            return {"status": "idle", "account": None, "url": None}
     env = credential_env(cred.id) if cred and cred.id else scope_env(*scope_info)
     with _lock:
         state = _scoped_states.setdefault(state_key, {"status": "idle", "url": None, "started_at": None, "error": None})
         if state["status"] in {"idle", "authenticated", "error", "failed", "expired"}:
             if create_new:
                 return dict(state)
+            if cred and ((state.get("credential_id") and state["credential_id"] != cred.id)
+                         or (state.get("failed_at") and cred.created_at.isoformat() > state["failed_at"])):
+                state.clear()
+                state.update(status="idle", url=None, error=None)
             if state["status"] == "idle":
                 _restore_scope_cli_state(*scope_info, credential_id=cred.id if cred else None)
             checked = check_cli(environment=env)

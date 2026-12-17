@@ -85,41 +85,31 @@ def team_credentials(team, *, include_disabled=False):
     return query.order_by(MeetingCredential.is_default.desc(), MeetingCredential.id.asc()).all()
 
 
+def team_account_selection(user, team, credential_id=None):
+    """Resolve an already validated active team, grants and account picker in one read."""
+    from models import MeetingCredential as C, MeetingCredentialGrant as G, db
+    rows = (db.session.query(C, G.user_id)
+            .outerjoin(G, db.and_(G.credential_id == C.id, G.user_id == user.id))
+            .filter(C.scope_type == "team", C.scope_id == team.id)
+            .order_by(C.is_default.desc(), C.id).all())
+    manager = can_manage_team(user, team)
+    enabled = [c for c, _ in rows if c.is_enabled]
+    available = [c for c, uid in rows if c.is_enabled and (manager or uid == user.id)]
+    chosen = credential_id
+    if chosen is None and has_request_context() and session.get("meeting_credential_user_id") == user.id and session.get("meeting_credential_team_id") == team.id:
+        chosen = session.get("meeting_credential_id")
+    selected = next((c for c in available if str(c.id) == str(chosen)), None)
+    # Preserve the legacy diagnostic fallback, never grant access based on it.
+    return selected or next(iter(available or enabled), None), available, bool(rows)
+
+
 def active_credential_for(user, credential_id=None):
-    from models import MeetingCredential, MeetingCredentialGrant, db
+    from models import MeetingCredential
     if not user or not user.is_active:
         return None
     team = active_team(user)
     if team:
-        creds = team_credentials(team, include_disabled=True)
-        enabled = [c for c in creds if c.is_enabled is not False]
-        if not enabled:
-            return None
-        chosen_id = credential_id
-        if chosen_id is None and has_request_context():
-            if session.get("meeting_credential_user_id") == user.id and session.get("meeting_credential_team_id") == team.id:
-                chosen_id = session.get("meeting_credential_id")
-        if chosen_id is not None:
-            try:
-                target_id = int(chosen_id)
-            except (TypeError, ValueError):
-                target_id = None
-            if target_id:
-                for cand in enabled:
-                    if cand.id == target_id and (can_manage_team(user, team) or resource_granted(user, cand)):
-                        return cand
-        if can_manage_team(user, team):
-            return enabled[0]
-        granted_ids = {
-            cid for (cid,) in db.session.query(MeetingCredentialGrant.credential_id).filter(
-                MeetingCredentialGrant.user_id == user.id,
-                MeetingCredentialGrant.credential_id.in_([c.id for c in enabled]),
-            ).all()
-        }
-        for cand in enabled:
-            if cand.id in granted_ids:
-                return cand
-        return enabled[0]
+        return team_account_selection(user, team, credential_id)[0]
     if user.is_independent_user:
         return (
             MeetingCredential.query.filter_by(scope_type="user", scope_id=user.id)

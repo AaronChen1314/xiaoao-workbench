@@ -120,8 +120,40 @@ def run(root, screenshots):
                 login_admin(page, address, password)
                 expect(page.get_by_role("heading", name="接入服务")).to_be_visible()
                 verify_model_settings(page)
+                errors = []
+                page.on("pageerror", lambda exc: errors.append(str(exc)))
+                with page.expect_response("**/api/account/notification-email") as account:
+                    page.goto(address + "/account")
+                assert account.value.ok
+                expect(page.locator("#pne-current-email")).not_to_have_text("加载中…")
+                with page.expect_response("**/api/secretary/workbench*") as workbench:
+                    page.goto(address + "/secretary")
+                assert workbench.value.ok
+                for tab in ("memos", "reminders", "logs", "upcoming"):
+                    page.locator(f'[data-tab="{tab}"]').click()
+                    expect(page.locator("#panel-" + tab)).to_be_visible()
+                for path in ("/admin/workspace", "/admin/team/meetings", "/meeting"):
+                    assert page.goto(address + path).ok, path
                 members = page.goto(address + "/admin/members")
                 assert members.status == 200 and page.url.endswith("/admin/members"), page.url
+                csrf = page.locator('meta[name="csrf-token"]').get_attribute("content")
+                added = page.request.post(address + "/admin/members/new",
+                    headers={"X-CSRFToken": csrf, "Accept": "application/json"},
+                    form={"username": "drawer-test", "display_name": "测试成员"})
+                assert added.ok and added.json()["ok"], added.status
+                page.reload()
+                page.locator("[data-open-member-drawer]").first.click(timeout=5000)
+                expect(page.locator("#d-display-name")).to_have_value("测试成员")
+                page.locator("#d-display-name").fill("已更新成员")
+                with page.expect_response(lambda r: r.url.endswith("/panel") and r.request.method == "POST", timeout=6000) as saved:
+                    page.locator('#drawer-member-form button[type="submit"]').click()
+                assert saved.value.ok, saved.value.status
+                page.wait_for_load_state()
+                expect(page.locator(".member-name").first).to_have_text("已更新成员")
+                for path in ("/admin/modules/mail", "/admin/team/meetings?tab=accounts",
+                             "/admin/team/meetings?tab=notifications"):
+                    assert page.goto(address + path).ok, path
+                assert not errors, errors
                 browser.close()
             with urlopen(address + "/health/windows", timeout=2) as response:
                 assert not json.load(response)["setup_required"]

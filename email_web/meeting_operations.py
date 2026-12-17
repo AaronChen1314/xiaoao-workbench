@@ -178,11 +178,13 @@ def monitor_mail():
 
 
 def repair_outbox():
+    from models import NoticePlan
     from models import MeetingBooking, MeetingNotification, db
     from meeting_notifications import enqueue
     # Bounded compensation for a crash between the booking commit and outbox commit.
     for status,event in [('confirmed','booking_confirmed'),('cancelled','booking_cancelled')]:
         rows=MeetingBooking.query.with_entities(MeetingBooking.id).filter(MeetingBooking.status==status,
+            ~NoticePlan.query.filter(NoticePlan.booking_id==MeetingBooking.id).exists(),
             MeetingBooking.updated_at>datetime.utcnow()-timedelta(minutes=15),
             ~MeetingNotification.query.filter(MeetingNotification.channel == 'email', MeetingNotification.booking_id==MeetingBooking.id,
                 MeetingNotification.event.in_([event,'booking_changed'] if status=='confirmed' else [event]),MeetingNotification.revision==MeetingBooking.revision).exists())\
@@ -282,6 +284,15 @@ def register(app, api):
             abort(400, description='筛选编号无效。')
         return int(value)
 
+    def attention(team):
+        from models import NoticeJob
+        problem = MeetingBooking.status.in_(["failed", "cancel_failed", "remote_unknown", "update_failed"])
+        if not team:
+            return problem
+        failed = NoticeJob.query.filter(NoticeJob.team_id == team.id,
+            NoticeJob.booking_id == MeetingBooking.id, NoticeJob.state.in_(["failed", "unknown"])).exists()
+        return db.or_(problem, failed)
+
     def filtered():
         scope = request.args.get("scope")
         team = active_team(current_user)
@@ -296,7 +307,7 @@ def register(app, api):
             q = booking_scope(MeetingBooking.query, current_user)
         if request.args.get("credential_id"):
             req_cred_id = overview_id(request.args["credential_id"])
-            if team:
+            if team and scope not in ("mine","legacy_mine"):
                 allowed_cred_ids = {c.id for c in team_credentials(team, include_disabled=True)}
             else:
                 active_cred = credential_for(current_user)
@@ -304,6 +315,11 @@ def register(app, api):
             if req_cred_id not in allowed_cred_ids:
                 abort(403, description='无权查看其他团队或未授权账号的会议记录。')
             q = q.filter_by(credential_id=req_cred_id)
+        term = request.args.get("q", "").strip()[:100]
+        if term:
+            pattern = "%" + term + "%"
+            q = q.filter(db.or_(MeetingBooking.title.ilike(pattern), MeetingBooking.provider_meeting_code.ilike(pattern),
+                MeetingBooking.user.has(db.or_(User.display_name.ilike(pattern),User.username.ilike(pattern)))))
         for key in ['status', 'user_id']:
             value = request.args.get(key)
             if value:
@@ -341,7 +357,48 @@ def register(app, api):
                 try: d=datetime.fromisoformat(request.args[key])-timedelta(hours=8)
                 except ValueError: abort(400)
                 q=q.filter(MeetingBooking.start_time>=d if op=='ge' else MeetingBooking.start_time<d+timedelta(days=1))
-        return q
+        period = request.args.get("period")
+        now = datetime.utcnow()
+        today = (now + timedelta(hours=8)).replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(hours=8)
+        if period == "today":
+            q = q.filter(MeetingBooking.start_time < today + timedelta(days=1), MeetingBooking.end_time > today)
+        elif period == "next":
+            q = q.filter(MeetingBooking.end_time > now, MeetingBooking.status.notin_(["failed", "cancelled"]))
+        elif period == "past":
+            q = q.filter(MeetingBooking.end_time <= now)
+        elif period == "issues":
+            q = q.filter(attention(team))
+        elif period:
+            abort(400)
+        return q.filter(MeetingBooking.archived_at.is_(None))
+
+    @app.post('/admin/meetings/<int:booking_id>/archive-local')
+    @login_required
+    def archive_local(booking_id):
+        from flask import redirect, url_for
+        from models import LogManager
+        if not current_user.is_active:
+            abort(403)
+        team = active_team(current_user)
+        system = current_user.is_system_admin
+        if not system and not can_manage_team(current_user, team):
+            abort(403)
+        if request.form.get("confirm") != str(booking_id):
+            abort(400)
+        q = MeetingBooking.query.filter_by(id=booking_id)
+        if not system:
+            q = team_booking_scope(q,current_user,include_all_team_credentials=True)
+        booking = q.with_for_update().first()
+        if not booking:
+            abort(404)
+        if not booking.archived_at:
+            booking.archived_at = datetime.utcnow()
+            LogManager.add_log(current_user,action="meeting_archive_local",module="meeting",
+                target_object=f"booking:{booking.id}",status="success",commit=False,
+                message=f"归档本地记录 #{booking.id}，状态 {booking.status}，未取消远端会议")
+        db.session.commit()
+        flash("本地记录已归档。远端会议和已安排的执行任务保持不变。","success")
+        return redirect(url_for("meeting_overview"))
 
     @app.route('/admin/meeting-overview')
     @login_required
@@ -352,14 +409,28 @@ def register(app, api):
         q = filtered()
         now = datetime.utcnow()
         stats = statistics({}, query=q, breakdown_limit=30)
+        from sqlalchemy import case
+        upcoming = db.and_(MeetingBooking.end_time > now, MeetingBooking.status.notin_(["failed","cancelled"]))
         rows = (q.options(selectinload(MeetingBooking.user))
-                .order_by(MeetingBooking.start_time.desc(), MeetingBooking.id.desc())
+                .order_by(case((upcoming, 0), else_=1), case((upcoming, MeetingBooking.start_time)),
+                          MeetingBooking.start_time.desc(), MeetingBooking.id.desc())
                 .offset((page - 1) * 50).limit(50).all())
-        filtered_ids = q.with_entities(MeetingBooking.id)
+        page_ids = [b.id for b in rows]
+        changes = {}
+        for change in MeetingChange.query.filter(MeetingChange.booking_id.in_(page_ids)).order_by(MeetingChange.id.desc()):
+            changes.setdefault(change.booking_id, []).append(change)
+        from models import NoticePlan
+        team = active_team(current_user)
+        descriptions = {p.booking_id:p.settings.get("description") for p in NoticePlan.query.filter(
+            NoticePlan.team_id == team.id, NoticePlan.booking_id.in_(page_ids))} if team else {}
+        team_creds = team_credentials(team, include_disabled=True) if team else []
+        if request.args.get("scope") in ("mine","legacy_mine"):
+            active = credential_for(current_user)
+            team_creds = [active] if active else []
+        accounts = {c.id:c.account_label for c in team_creds}
+        issue_count = q.filter(attention(team)).count()
         upcoming_count = q.filter(MeetingBooking.start_time > now,
             MeetingBooking.status.in_(["pending", "creating", "confirmed", "update_pending", "updating"])).count()
-        in_progress_count = q.filter(MeetingBooking.start_time <= now, MeetingBooking.end_time > now,
-                                     MeetingBooking.status == "confirmed").count()
         active_ids = q.with_entities(MeetingBooking.id)
         recent_updates = (db.session.query(MeetingChange, MeetingBooking.title)
             .join(MeetingBooking, MeetingBooking.id == MeetingChange.booking_id)
@@ -382,14 +453,21 @@ def register(app, api):
         team_names = {}
         if app.config.get('TEAM_HANDOFF_ENABLED'):
             team_names = {t.primary_admin_id: t.name for t in active_teams if t.primary_admin_id}
-        filters = {key: request.args[key] for key in ('admin_id', 'user_id', 'kind', 'status', 'from', 'to', 'credential_id', 'scope')
+        filters = {key: request.args[key] for key in ('q', 'admin_id', 'user_id', 'kind', 'status', 'from', 'to', 'credential_id', 'scope', 'period')
                    if request.args.get(key)}
-        team = active_team(current_user)
-        team_creds = team_credentials(team, include_disabled=True) if team else []
-        return render_template('meeting_overview.html', bookings=rows, mail=mail, health=health, filters=filters,
+        from models import NoticeJob
+        notice_counts = {}
+        if team:
+            states = db.session.query(NoticeJob.booking_id, NoticeJob.state, db.func.count()).filter(
+                NoticeJob.team_id==team.id, NoticeJob.booking_id.in_([b.id for b in rows]),
+                NoticeJob.state!="obsolete").group_by(NoticeJob.booking_id,NoticeJob.state)
+            for bid,state,n in states:
+                label = dict(sent="已发",pending="待发",failed="失败",unknown="待核实",skipped="跳过",sending="发送中").get(state,state)
+                notice_counts[bid]=(notice_counts.get(bid,"")+" "+label+str(n)).strip()
+        return render_template('meeting_overview.html', notice_counts=notice_counts, bookings=rows, mail=mail, health=health, filters=filters,
                                page=page, total=stats['totals']['count'], stats=stats, admins=admins,
                                team_names=team_names, now=now, upcoming_count=upcoming_count,
-                               in_progress_count=in_progress_count, credential=credential_for(current_user),
+                               issue_count=issue_count, changes=changes, accounts=accounts, descriptions=descriptions, credential=credential_for(current_user),
                                team_credentials=team_creds,
                                can_manage=can_manage_team(current_user, team) or current_user.is_system_admin,
                                legacy_archive=request.args.get("scope") == "legacy_mine", recent_updates=recent_updates,
@@ -426,33 +504,6 @@ def register(app, api):
             audit('smtp_check','SMTP 检查：'+result['smtp'],current_user)
         return jsonify(result)
 
-    @app.route('/admin/meeting-system-status')
-    @login_required
-    def meeting_system_status():
-        admin()
-        from models import MeetingSettings, AuditLog
-        from sqlalchemy import text
-        database=True
-        try: db.session.execute(text('SELECT 1'))
-        except Exception: db.session.rollback(); database=False
-        settings=db.session.get(MeetingSettings, 1)
-        queued=dict(db.session.query(MeetingBooking.status, func.count(MeetingBooking.id))
-                    .filter(MeetingBooking.status.in_(['pending','creating','cancel_pending','cancelling','updating','reconciling']))
-                    .group_by(MeetingBooking.status).all())
-        last_success=(MeetingBooking.query.filter_by(status='confirmed')
-                      .order_by(MeetingBooking.updated_at.desc()).first())
-        failures=(MeetingBooking.query.filter(MeetingBooking.status.in_(['failed','remote_unknown','cancel_failed','update_failed']))
-                   .order_by(MeetingBooking.updated_at.desc()).limit(5).all())
-        # The status panel must not invoke the CLI on every refresh. The worker
-        # updates auth_ok after a successful restore or OAuth check; the
-        # dedicated authorization panel performs the explicit live check.
-        oauth = 'unknown' if not settings or settings.auth_ok is None else ('authenticated' if settings.auth_ok else 'idle')
-        return jsonify(database=database, oauth=oauth,
-            queued=queued, queue_total=sum(queued.values()),
-            worker_seen_at=settings.worker_seen_at.isoformat()+'Z' if settings and settings.worker_seen_at else None,
-            worker_error=settings.worker_error if settings else None,
-            last_success_at=last_success.updated_at.isoformat()+'Z' if last_success else None,
-            recent_failures=[{'id':b.id,'status':b.status,'error':b.error_code} for b in failures])
 
 
     @app.route('/admin/meeting/bookings/bulk-cancel', methods=['POST'])
@@ -545,13 +596,26 @@ def register(app, api):
 
     @app.route('/health/ready')
     def meeting_ready():
-        from database_health import snapshot
+        from sqlalchemy import text
+        from database_health import record, snapshot
+        db_ok = False
+        try:
+            db.session.execute(text('SELECT 1'))
+            db_ok = True
+        except Exception:
+            try:
+                db.session.rollback()
+            except Exception:
+                pass
+            db_ok = False
+        record(db_ok)
         result = snapshot()
-        # A public probe must never keep sleeping Neon awake. A separate Actions
-        # job performs a bounded real query every six hours, even if web sleeps.
+        result['check_mode'] = 'active'
+        result['database'] = db_ok
+        result['status'] = 'ready' if db_ok else 'unavailable'
         response = jsonify(result)
         response.headers['Cache-Control'] = 'no-store'
-        return response, 200 if result['status']=='ready' else 503
+        return response, 200 if db_ok else 503
 
     @app.route('/admin/meeting-readiness')
     @login_required

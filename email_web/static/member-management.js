@@ -3,9 +3,7 @@
   const $ = id => document.getElementById(id);
   const filters=$('member-filters');
   if(filters){
-    const save=$('save-member-filter'),restore=$('restore-member-filter'),feedback=$('member-filter-feedback');
-    const key='workbench-member-filter:'+filters.dataset.account;
-    const names=['team','role','status'];
+    const names=['team','role','status','perm','sort'];
     const controls=names.map(name=>filters.elements.namedItem(name)).filter(Boolean);
     for (const control of controls) {
       control.addEventListener('change', () => filters.requestSubmit());
@@ -21,9 +19,10 @@
       if (qInput?.value?.trim()) {
         chips.push({ label: `关键词：${qInput.value.trim()}`, clear: () => { qInput.value = ''; } });
       }
-      const labelMap = { team: '团队', role: '身份', status: '状态' };
+      const labelMap = { team: '团队', role: '身份', status: '状态', perm: '权限', sort: '排序' };
+      const defaults = { team: '', role: 'user', status: 'all', perm: 'all', sort: 'name' };
       for (const control of controls) {
-        const def = control.name === 'role' ? 'user' : control.name === 'status' ? 'all' : '';
+        const def = defaults[control.name] ?? '';
         if (control.value && control.value !== def) {
           const optText = control.selectedOptions?.[0]?.textContent?.trim() || control.value;
           chips.push({ label: `${labelMap[control.name]}：${optText}`, clear: () => { control.value = def; } });
@@ -41,25 +40,38 @@
       }
     };
     renderFilterChips();
-    try{
-      restore.hidden=!localStorage.getItem(key);
-      save.addEventListener('click',()=>{
-        try{
-          localStorage.setItem(key,JSON.stringify(Object.fromEntries(controls.map(control=>[control.name,control.value]))));
-          restore.hidden=false;
-          feedback.textContent='常用筛选已保存到本浏览器。';
-        }catch(_error){feedback.textContent='浏览器暂时无法保存筛选。';}
+  }
+  const segTabs = [...document.querySelectorAll('[data-member-tab]')];
+  const segPanels = [...document.querySelectorAll('[data-member-panel]')];
+  if (segTabs.length && segPanels.length) {
+    const activateTab = (name, updateHash = false) => {
+      const target = segPanels.some(p => p.dataset.memberPanel === name) ? name : 'directory';
+      segTabs.forEach(btn => {
+        const active = btn.dataset.memberTab === target;
+        btn.setAttribute('aria-selected', String(active));
+        btn.classList.toggle('is-active', active);
+        if (active) btn.setAttribute('aria-current', 'page');
+        else btn.removeAttribute('aria-current');
       });
-      restore.addEventListener('click',()=>{
-        try{
-          const saved=JSON.parse(localStorage.getItem(key)||'{}');
-          for(const control of controls){
-            if([...control.options].some(option=>option.value===saved[control.name]))control.value=saved[control.name];
-          }
-          filters.requestSubmit();
-        }catch(_error){feedback.textContent='筛选已失效，请重新保存。';}
+      segPanels.forEach(panel => {
+        panel.hidden = panel.dataset.memberPanel !== target;
       });
-    }catch(_error){save.hidden=true;}
+      if (updateHash && typeof history !== 'undefined' && history.replaceState) {
+        history.replaceState(history.state, '', '#' + target);
+      }
+    };
+    segTabs.forEach(btn => {
+      btn.addEventListener('click', () => activateTab(btn.dataset.memberTab, true));
+    });
+    const resolveHash = () => {
+      const h = (location.hash || '').replace(/^#/, '');
+      if (h === 'invites' || h === 'team-invite-card' || h === 'team-join-requests-card' || h === 'team-settings') {
+        return 'invites';
+      }
+      return 'directory';
+    };
+    activateTab(resolveHash(), false);
+    window.addEventListener('hashchange', () => activateTab(resolveHash(), false));
   }
   const form = $('member-batch-form');
   if (!form || !$('member-operation')) return;
@@ -72,9 +84,15 @@
   const fingerprint=()=>JSON.stringify(payload());
   const links = ['member-selected-mail', 'member-selected-meetings']
     .map($).filter(Boolean).map(link => [link, link.href]);
+  const floatingBatch = $('member-floating-batch');
   const selection = () => {
     const ids = payload().user_ids;
-    $('member-selected').textContent = `已选${ids.length}人`;
+    const countEl = $('member-selected');
+    if (countEl) countEl.textContent = `已选 ${ids.length} 人`;
+    if (floatingBatch) {
+      floatingBatch.hidden = !ids.length;
+      floatingBatch.classList.toggle('is-visible', ids.length > 0);
+    }
     for (const [link, destination] of links) {
       const url = new URL(destination);
       ids.forEach(id => url.searchParams.append('user_ids', id));
@@ -83,6 +101,7 @@
       link.hidden = !ids.length;
     }
   };
+  selection();
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('pageshow', () => {
       try {

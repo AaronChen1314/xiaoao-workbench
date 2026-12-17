@@ -17,6 +17,8 @@
 </style>
 {% endblock %}
 {% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/meeting-space.css',v=1) }}">
+<script defer src="{{ url_for('static',filename='team-notice.js',v=2) }}"></script>
 <div class="glass-panel module-panel admin-panel admin-workspace">
   <div class="admin-heading">
     <div><h2>会议通知</h2><p>统一管理会议通知邮箱{% if current_user.is_system_admin %}、QQ 绑定与团队通讯录{% endif %}。</p></div>
@@ -25,9 +27,12 @@
   {% if config.MODULE_MANAGEMENT_ENABLED %}{% set admin_section = 'meetings' %}{% set compact_admin_nav = current_user.is_system_admin %}{% include 'admin_section_nav.html' %}{% endif %}
   {% set meeting_section = 'notifications' %}{% include '_meeting_admin_nav.html' %}
 
+  {% if notice_team %}
+  <section data-notice="admin" data-team="{{ notice_team.id }}">正在加载团队成员…</section>
+  {% else %}
   <section class="section-box" aria-labelledby="notify-email-heading">
     <h3 id="notify-email-heading">会议通知邮箱</h3>
-    <p class="hint">默认使用数字账号对应的 QQ 邮箱。普通管理员仅可配置自己及本团队成员，系统管理员可配置全站。腾讯会议创建失败告警及会议通知均按此处邮箱发送。</p>
+    <p class="hint">{% if current_user.is_system_admin %}平台默认地址用于旧版通知与创建失败告警。{% else %}数字账号对应的 QQ 邮箱为建议值，保存后在本团队生效。{% endif %}</p>
     <form method="get" class="member-filters admin-filter-bar">
       <label>查找通知联系人<input type="search" name="q" class="form-control" value="{{ search }}" maxlength="120" placeholder="姓名或账号"></label>
       <button type="submit" class="btn btn-sm">搜索</button>
@@ -42,7 +47,7 @@
         <th scope="row"><strong>{{ user.display_name or user.username }}</strong><div class="hint">{{ user.username }}</div></th>
         <td><input form="{{ row_form }}" id="notify-email-{{ user.id }}" type="email" name="email" value="{{ addresses[user.id] }}" class="form-control" required aria-label="{{ user.username }} 的通知邮箱"></td>
         <td><label><input form="{{ row_form }}" type="checkbox" name="email_enabled" value="1" {% if not preferences.get(user.id) or preferences[user.id].email_enabled %}checked{% endif %}> 接收会议通知</label></td>
-        <td><form id="{{ row_form }}" method="post" action="{{ url_for('admin_meeting_notifications', q=search or none, page=pagination.page if pagination.page > 1 else none) }}" data-admin-submit-once>
+        <td><form id="{{ row_form }}" method="post" action="{{ url_for(request.endpoint, q=search or none, page=pagination.page if pagination.page > 1 else none) }}" data-admin-submit-once>
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="user_id" value="{{ user.id }}">
           <button class="btn btn-sm btn-outline" type="submit">保存邮箱</button>
@@ -59,6 +64,7 @@
       {% if pagination.has_next %}<a class="btn btn-sm btn-outline" href="{{ url_for('admin_meeting_notifications', q=search or none, page=pagination.next_num) }}">下一页</a>{% endif %}
     </nav>
   </section>
+  {% endif %}
 
   {% if current_user.is_system_admin %}
   <div id="qq-assistant-admin" style="margin-top:20px">

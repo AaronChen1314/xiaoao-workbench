@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 
 def current_meetings(query, now):
     from models import MeetingBooking
+    query=query.filter(MeetingBooking.archived_at.is_(None))
     unresolved = ("pending", "creating", "cancel_pending", "cancelling", "update_pending",
         "updating", "remote_unknown", "reconciling", "update_failed", "cancel_failed")
     criterion = or_(MeetingBooking.status.in_(unresolved),
@@ -23,6 +24,8 @@ def next_confirmed_meeting(bookings, now):
 
 
 def register(app, api):
+    from meeting_binding import register_binding_routes
+    register_binding_routes(app, api)
     from models import db, MeetingBooking, MeetingSeries, MeetingChange
     from meeting_scope import active_team, booking_scope, can_manage_team, matches_booking
 
@@ -227,6 +230,7 @@ def statistics(args, now=None, *, query=None, breakdown_limit=None):
     period, start, end = statistics_period(args, now)
     if query is None:
         query = MeetingBooking.query
+    query=query.filter(MeetingBooking.archived_at.is_(None))
     if start:
         query=query.filter(MeetingBooking.start_time >= datetime.combine(start,datetime.min.time())-timedelta(hours=8),
                            MeetingBooking.start_time < datetime.combine(end,datetime.min.time())-timedelta(hours=8))

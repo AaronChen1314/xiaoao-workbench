@@ -1,141 +1,868 @@
 (() => {
   'use strict';
   const $ = id => document.getElementById(id);
-  const form = $('secretary-settings'); let state = null, busy = false;
-  const flags = ['enabled','morning_enabled','evening_enabled','qq_enabled','email_enabled','meeting_reminders_enabled','quiet_enabled','work_hours_only'];
-  const dates = value => value ? new Date(value).toLocaleString('zh-CN', {hour12:false,...(state?.view==='focus'?{timeZone:state.focus.timezone}:{})}) : '不设提醒时间';
-  const notice = (message,error=false) => { $('secretary-feedback').textContent=message; $('secretary-feedback').dataset.error=String(error); };
-  async function api(path, data, signal) {
-    const controller = new AbortController(), timer=setTimeout(()=>controller.abort(),20000);
+  const root = $('secretary-workbench');
+  if (!root) return;
+
+  let wb = null;        // Latest GET /api/secretary/workbench response
+  let memoState = null; // Latest GET /api/secretary/center response (for Tab 2)
+  let currentTab = 'upcoming';
+  let currentView = 'upcoming';
+  let busy = false;
+  let editingMemo = null;
+  let deletingMemo = null;
+  let editingMeeting = null;
+  let memoAttempt = null;
+  let testId = null;
+  let savedMemoStatus = null;
+  const pageControllers = new Set();
+
+  const csrfToken = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
+
+  const notice = (message, error = false) => {
+    const el = $('secretary-feedback');
+    if (!el) return;
+    el.textContent = message || '';
+    el.dataset.error = String(Boolean(error));
+  };
+
+  function node(tag, text, cls) {
+    const n = document.createElement(tag);
+    if (text !== null && text !== undefined) n.textContent = text;
+    if (cls) n.className = cls;
+    return n;
+  }
+
+  function formatTime(iso, tz) {
+    if (!iso) return '未设时间';
+    try {
+      return new Intl.DateTimeFormat('zh-CN', {
+        timeZone: tz || wb?.timezone || 'Asia/Shanghai',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).format(new Date(iso));
+    } catch {
+      return new Date(iso).toLocaleString('zh-CN', { hour12: false });
+    }
+  }
+
+  function formatFullTime(iso, tz) {
+    if (!iso) return '—';
+    try {
+      return new Intl.DateTimeFormat('zh-CN', {
+        timeZone: tz || wb?.timezone || 'Asia/Shanghai',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).format(new Date(iso));
+    } catch {
+      return new Date(iso).toLocaleString('zh-CN', { hour12: false });
+    }
+  }
+
+  const localInput = value => {
+    if (!value) return '';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return '';
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  };
+
+  async function req(url, { method = 'GET', data = undefined, signal = undefined } = {}) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
     pageControllers.add(controller);
     try {
-      const response=await fetch('/api/secretary/'+path,{method:data?'POST':'GET',credentials:'same-origin',signal:signal?AbortSignal.any([signal,controller.signal]):controller.signal,
-        headers:data?{'Content-Type':'application/json','X-CSRFToken':document.querySelector('meta[name="csrf-token"]').content}:{},
-        body:data?JSON.stringify(data):undefined});
-      if(response.status===401 || response.redirected) throw new Error('登录已过期，请先重新登录。');
-      let result;
-      try{result=await response.json();}catch{throw new Error('服务暂未返回有效结果，请刷新核对，避免重复提交。');}
-      if(!response.ok)throw new Error(result.error||'操作未完成，请重试。');return result;
-    } finally {clearTimeout(timer);pageControllers.delete(controller);}
+      const headers = {};
+      if (method !== 'GET') {
+        headers['X-CSRFToken'] = csrfToken();
+        if (data !== undefined) headers['Content-Type'] = 'application/json';
+      }
+      const res = await fetch(url, {
+        method,
+        credentials: 'same-origin',
+        cache: 'no-store',
+        signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
+        headers,
+        body: data !== undefined ? JSON.stringify(data) : undefined,
+      });
+      if (res.status === 401 || res.redirected) {
+        throw new Error('登录已过期，请先重新登录。');
+      }
+      let payload;
+      try {
+        payload = await res.json();
+      } catch {
+        throw new Error('服务暂未返回有效结果，请刷新核对，避免重复提交。');
+      }
+      if (!res.ok) {
+        throw new Error(payload.error || payload.message || '操作未完成，请重试。');
+      }
+      return payload;
+    } finally {
+      clearTimeout(timer);
+      pageControllers.delete(controller);
+    }
   }
-  function node(tag,text,cls) {const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;}
-  function item(list,text,detail) {const li=node('li');li.append(node('div',text));if(detail)li.append(node('small',detail,'muted'));list.append(li);return li;}
-  let agendaSequence=0,agendaController;
-  const pageControllers = new Set();
-  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('pagehide', () => {
-    agendaController?.abort();
+
+  const secApi = (path, data, method) =>
+    req('/api/secretary/' + path, { method: method || (data !== undefined ? 'POST' : 'GET'), data });
+
+  async function reminderAction(body) {
+    const version = wb?.reminder_center?.version;
+    return req('/api/secretary/reminders', {
+      method: 'POST',
+      data: { ...body, version },
+    });
+  }
+
+  async function perform(action) {
+    if (busy) return;
+    busy = true;
+    root.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    try {
+      await action();
+    } catch (e) {
+      notice(e.name === 'AbortError' ? '请求超时，请刷新核实结果，避免重复提交。' : e.message, true);
+    } finally {
+      busy = false;
+      root.querySelectorAll('button').forEach(b => { b.disabled = false; });
+      if ($('memo-status') && $('memo-view')?.value === 'focus') {
+        $('memo-status').disabled = true;
+      }
+    }
+  }
+
+  // --- Tab Routing ---
+  const VALID_TABS = new Set(['upcoming', 'memos', 'reminders', 'logs']);
+
+  function activateTab(tabName, updateHash = true) {
+    const target = VALID_TABS.has(tabName) ? tabName : 'upcoming';
+    currentTab = target;
+    document.querySelectorAll('#sec-tabs .sec-tab').forEach(btn => {
+      const active = btn.dataset.tab === target;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    for (const name of VALID_TABS) {
+      const panel = $('panel-' + name);
+      if (panel) panel.hidden = name !== target;
+    }
+    if (updateHash && window.location.hash !== '#' + target) {
+      history.replaceState(null, '', '#' + target);
+    }
+    if (target === 'memos' && !memoState) {
+      void perform(() => loadMemos());
+    }
+    if (target === 'reminders' && $('districts') && $('location') && typeof window.mountRegions === 'function') {
+      if (!$('districts').dataset.mounted) {
+        $('districts').dataset.mounted = '1';
+        window.mountRegions($('districts'), $('location'));
+      }
+    }
+  }
+
+  $('sec-tabs')?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-tab]');
+    if (!btn) return;
+    activateTab(btn.dataset.tab, true);
+  });
+
+  window.addEventListener('hashchange', () => {
+    const hash = window.location.hash.replace('#', '');
+    if (VALID_TABS.has(hash) && hash !== currentTab) {
+      activateTab(hash, false);
+    }
+  });
+
+  window.addEventListener('pagehide', () => {
     for (const c of pageControllers) c.abort();
     pageControllers.clear();
   });
-  async function loadAgenda(){
-    if(!$('agenda-filters'))return;
-    const sequence=++agendaSequence;agendaController?.abort();agendaController=new AbortController();
-    const status=$('agenda-status');status.textContent='正在读取日程…';
-    try{
-      const value=await api('agenda?'+new URLSearchParams({view:$('agenda-view').value}),undefined,agendaController.signal);
-      if(sequence!==agendaSequence)return;
-      if(!value || !Array.isArray(value.events) || typeof value.timezone!=='string' || !value.has_more)throw Error('日程数据暂不可用，请重试。');
-      const time=at=>new Date(at).toLocaleString('zh-CN',{hour12:false,timeZone:value.timezone});
-      const events=$('agenda-events'),other=$('agenda-other');events.replaceChildren();other.replaceChildren();
-      const labels={meeting:'会议',reminder:'提醒时间',deadline:'截止时间'};
-      for(const event of value.events){
-        const li=item(events,`${event.types.map(type=>labels[type]).join(' / ')}｜${event.title}`,
-          `${time(event.at)}${event.end_time?' 至 '+time(event.end_time):''}${event.priority==='high'?' · 重要':''}${event.meeting_code?' · 会议号 '+event.meeting_code:''}`);
-        if(event.join_url){try{const url=new URL(event.join_url);if(url.protocol==='https:'&&!url.username&&!url.password){const link=node('a','进入会议');link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';li.append(link);}}catch{}}
-      }
-      if(!events.children.length)item(events,value.view==='overdue'?'逾期事项见下方“其他未完成事项”。':'所选时间没有已记录的会议、提醒或截止事项。');
-      for(const [key,label] of [['overdue','已超过截止时间'],['unscheduled','未定时间'],['past_reminders','提醒时间已过，仍未完成']])for(const memo of value[key]||[])
-        item(other,`${label}｜${memo.text}`,memo.deadline_at?'截止 '+time(memo.deadline_at):memo.due_at?'提醒时间 '+time(memo.due_at):'未设置截止或提醒');
-      if(!other.children.length)item(other,'没有其他未完成事项。');
-      if(value.view==='overdue' && $('agenda-other-section'))$('agenda-other-section').open=true;
-      status.textContent=`更新于 ${time(value.generated_at)}${Object.values(value.has_more).some(Boolean)?'；记录较多，请用下方备忘搜索或会议页面继续查看。':''}`;
-    }catch(error){if(sequence!==agendaSequence)return;status.textContent=error.name==='AbortError'?'日程读取超时，请点击“刷新日程”重试。':/^[\u4e00-\u9fff]/u.test(error.message)?error.message:'暂时无法读取日程，请点击“刷新日程”重试。';$('agenda-events').replaceChildren();$('agenda-other').replaceChildren();}
-  }
-  if($('agenda-filters'))$('agenda-filters').onsubmit=event=>{event.preventDefault();void loadAgenda();};
-  function renderLists() {
-    const memos=$('memo-list');memos.replaceChildren();
-    if($('memo-scope')){
-      $('memo-scope').hidden=state.view!=='focus';
-      $('memo-scope').textContent=state.view==='focus'?`${state.focus.date} · ${state.focus.selection_rule} 最多显示3项；会议见下方。`:'';
+
+  // --- Render Workbench ("接下来") ---
+  const REPEAT_LABELS = {
+    daily: '每天重复',
+    weekly: '每周重复',
+    weekdays: '工作日重复',
+    monthly: '每月重复',
+  };
+
+  function createMemoRow(m) {
+    const li = node('li', null, 'sec-item sec-item-memo');
+    const head = node('div', null, 'sec-item-head');
+    const badges = node('div', null, 'sec-badges');
+    badges.append(node('span', '备忘提醒', 'sec-badge sec-badge-memo'));
+    if (m.priority === 'high') badges.append(node('span', '重要', 'sec-badge sec-badge-high'));
+    if (m.is_recurring) {
+      badges.append(node('span', REPEAT_LABELS[m.repeat] || '重复', 'sec-badge sec-badge-repeat'));
     }
-    if($('memo-time-rule'))$('memo-time-rule').hidden=state.view==='focus';
-    const filter=$('memo-status')?.value;
-    for(const m of state.memos.filter(m=>filter?(filter==='all'||filter===m.status):(['open','done'].includes(m.status) && ($('show-done').checked || m.status==='open')))) {
-      const labels={open:'未完成',done:'已完成',archived:'已归档',deleted:'回收站'};
-      const repeatLabels={daily:'每天重复',weekly:'每周重复',weekdays:'工作日重复',monthly:'每月重复'};
-      const focusLabels={overdue:'已逾期',deadline_today:'今天截止',reminder_today:'今天提醒',important_unscheduled:'未定时间'};
-      const detail=`${m.status==='done'?(m.completion_source==='automatic'?'到时自动完成':'手动完成'):(labels[m.status]||m.status)}${m.repeat_parent_id?' · 重复事项':repeatLabels[m.repeat]?' · '+repeatLabels[m.repeat]:''}${m.priority==='high'?' · 重要':m.priority==='low'?' · 较低':''}${state.view==='focus'?' · '+(m.focus_reasons||[]).map(reason=>focusLabels[reason]).filter(Boolean).join(' / '):''}${m.deadline_at?' · 截止 '+dates(m.deadline_at):''} · ${m.due_at?'提醒 '+dates(m.due_at):'未设提醒时间'}`;
-      const li=item(memos,m.text,detail),actions=node('div',null,'secretary-actions');
-      const options=filter?(['archived','deleted'].includes(m.status)?[['恢复','restore']]:[[m.status==='done'?'重新打开':'完成',m.status==='done'?'open':'done'],['归档','archived'],['移入回收站','deleted']]):[[m.status==='done'?'重新打开':'完成',m.status==='done'?'open':'done'],['删除','deleted']];
-      if(filter && !['archived','deleted'].includes(m.status)){
-        const edit=node('button','编辑 / 延期','btn');edit.type='button';edit.onclick=()=>openEditor(m);actions.append(edit);
-      }
-      for(const [label,status] of options) {
-        const button=node('button',label,'btn');button.type='button';button.onclick=()=>perform(async()=>{const r=await api('memos/'+m.id,{status,...(m.revision?{expected_revision:m.revision}:{})});acceptMemo(r);await refreshAfterWrite(r.message||'备忘已更新。',false);});actions.append(button);
-      }li.append(actions);
+    if (m.channel) badges.append(node('span', m.channel, 'sec-badge sec-badge-muted'));
+    head.append(badges);
+
+    const timeParts = [];
+    if (m.due_at) timeParts.push('提醒 ' + formatTime(m.due_at));
+    if (m.deadline_at) timeParts.push('截止 ' + formatTime(m.deadline_at));
+    if (!timeParts.length) timeParts.push('未设时间');
+    head.append(node('span', timeParts.join(' · '), 'sec-item-time'));
+    li.append(head);
+
+    li.append(node('div', m.text, 'sec-item-title'));
+
+    const actions = node('div', null, 'sec-item-actions');
+    const doneBtn = node('button', m.status === 'done' ? '重新打开' : '完成', 'btn btn-sm btn-primary');
+    doneBtn.type = 'button';
+    doneBtn.onclick = () => perform(async () => {
+      const nextStatus = m.status === 'done' ? 'open' : 'done';
+      const payload = { status: nextStatus, expected_revision: m.revision };
+      if (m.is_recurring) payload.edit_scope = 'this';
+      const r = await secApi('memos/' + m.id, payload);
+      await refreshAll(r.message || '事项状态已更新。');
+    });
+    actions.append(doneBtn);
+
+    if (m.status === 'open') {
+      const plus30 = node('button', '+30分钟', 'btn btn-sm btn-outline');
+      plus30.type = 'button';
+      plus30.onclick = () => perform(async () => {
+        const base = m.due_at ? Math.max(Date.now(), new Date(m.due_at).getTime()) : Date.now();
+        const nextDue = new Date(base + 30 * 60000).toISOString();
+        const payload = { due_at: nextDue, expected_revision: m.revision };
+        if (m.is_recurring) payload.edit_scope = 'this';
+        const r = await secApi('memos/' + m.id, payload);
+        await refreshAll(r.message || '已延后 30 分钟提醒。');
+      });
+      actions.append(plus30);
+
+      const tomorrowBtn = node('button', '明天 09:00', 'btn btn-sm btn-outline');
+      tomorrowBtn.type = 'button';
+      tomorrowBtn.onclick = () => perform(async () => {
+        const d = new Date();
+        d.setDate(d.getDate() + 1);
+        d.setHours(9, 0, 0, 0);
+        const payload = { due_at: d.toISOString(), expected_revision: m.revision };
+        if (m.is_recurring) payload.edit_scope = 'this';
+        const r = await secApi('memos/' + m.id, payload);
+        await refreshAll(r.message || '已调整至明天 09:00 提醒。');
+      });
+      actions.append(tomorrowBtn);
     }
-    if(!memos.children.length)item(memos,'暂时没有符合条件的记录。');
-    if(state.has_more)item(memos,state.view==='focus'?'还有其他符合条件的待办，可切换“全部时间”查看。':'还有更多记录，请按内容或时间范围搜索。');
-    const meetings=$('secretary-meetings');meetings.replaceChildren();
-    for(const m of state.meetings)item(meetings,m.title,dates(m.start_time));
-    if(!meetings.children.length)item(meetings,'暂时没有即将开始的会议。');
-    const events={memo_reminder:'备忘提醒',morning_brief:'每日安排',weather_brief:'晚间天气',self_test:'通知测试'};
-    const statuses={pending:'等待发送',retry:'等待重试',sending:'发送中',sent:'QQ 平台已接收',email_pending:'等待邮件',email_retry:'邮件等待重试',email_sending:'邮件发送中',email_sent:'邮件服务已接收',email_unknown:'邮件结果未知，请核实后再发送',failed:'发送失败',superseded:'已失效'};
-    const deliveries=$('secretary-deliveries');deliveries.replaceChildren();
-    for(const d of state.deliveries)item(deliveries,`${events[d.event]||'通知'} · ${statuses[d.status]||'待核实'}${d.weather?.state==='unavailable'?' · 预报未生成':d.weather?.state==='cached'?' · 缓存预报':''}`,`${dates(d.sent_at||d.scheduled_at)}${d.error_code?' · '+d.error_code:''}${d.weather?.error_code?' · '+d.weather.error_code:''}`);
-    if(!deliveries.children.length)item(deliveries,'还没有发送记录。');
-    const forecast=$('secretary-forecast-state'),weather=state.weather_status;
-    if(forecast)forecast.textContent=!weather||weather.state==='unverified'?'':
-      `天气获取：${({fresh:'已有有效预报',cached:'使用有效缓存',retry:'暂时失败，等待自动重试',failed:'今日自动重试已结束，预报未生成'})[weather.state]||'待核实'}${weather.last_success_at?'；上次获取：'+dates(new Date(weather.last_success_at*1000).toISOString()):''}${weather.error_code?'（'+weather.error_code+'）':''}。通知发送状态见下方记录。`;
+
+    const editBtn = node('button', '编辑', 'btn btn-sm btn-outline');
+    editBtn.type = 'button';
+    editBtn.onclick = () => openMemoEditor(m);
+    actions.append(editBtn);
+
+    const delBtn = node('button', '删除', 'btn btn-sm btn-outline sec-btn-danger');
+    delBtn.type = 'button';
+    delBtn.onclick = () => {
+      if (m.is_recurring) {
+        openMemoDeleteDialog(m);
+      } else {
+        if (!window.confirm('确认删除这条备忘提醒？')) return;
+        void perform(async () => {
+          const r = await secApi('memos/' + m.id, { expected_revision: m.revision }, 'DELETE');
+          await refreshAll(r.message || '已移入回收站。');
+        });
+      }
+    };
+    actions.append(delBtn);
+
+    li.append(actions);
+    return li;
   }
-  function renderPreferences(settings=true) {
-    $('secretary-state').textContent=state.preferences.enabled?'个人秘书已启用':'个人秘书已停用';
-    $('secretary-toggle').textContent=state.preferences.enabled?'停用':'启用';
-    if(settings)for(const [key,value] of Object.entries(state.preferences)){if(key==='work_days' && form.querySelectorAll){form.querySelectorAll('[name=work_days]').forEach(el=>{el.checked=String(value).split(',').includes(el.value);});continue;}const control=form.elements.namedItem(key);if(control){if(flags.includes(key))control.checked=value;else control.value=value??'';}}
+
+  function createMeetingRow(item) {
+    const li = node('li', null, 'sec-item sec-item-meeting');
+    const head = node('div', null, 'sec-item-head');
+    const badges = node('div', null, 'sec-badges');
+    badges.append(node('span', '腾讯会议', 'sec-badge sec-badge-meeting'));
+    if (item.team_name) badges.append(node('span', item.team_name, 'sec-badge sec-badge-muted'));
+    if (item.status === 'update_pending') badges.append(node('span', '同步修改中', 'sec-badge sec-badge-warn'));
+    else if (item.status === 'pending') badges.append(node('span', '创建中', 'sec-badge sec-badge-warn'));
+    if (item.channel) badges.append(node('span', '提醒: ' + item.channel, 'sec-badge sec-badge-muted'));
+    head.append(badges);
+
+    const range = `${formatTime(item.start_time)} – ${formatTime(item.end_time)}（${item.duration_minutes || 60}分钟）`;
+    head.append(node('span', range, 'sec-item-time'));
+    li.append(head);
+
+    li.append(node('div', item.title, 'sec-item-title'));
+
+    const metaParts = [];
+    if (item.provider_meeting_code) metaParts.push('会议号：' + item.provider_meeting_code);
+    if (item.reminder_at) metaParts.push('会前提醒：' + formatTime(item.reminder_at));
+    if (metaParts.length) {
+      li.append(node('div', metaParts.join(' · '), 'sec-item-meta muted'));
+    }
+
+    const actions = node('div', null, 'sec-item-actions');
+    if (item.join_url) {
+      try {
+        const u = new URL(item.join_url);
+        if (u.protocol === 'https:' && !u.username && !u.password) {
+          const join = node('a', '一键入会', 'btn btn-sm btn-primary');
+          join.href = u.href;
+          join.target = '_blank';
+          join.rel = 'noopener noreferrer';
+          actions.append(join);
+        }
+      } catch {}
+    }
+
+    if (item.provider_meeting_code && navigator.clipboard) {
+      const copyBtn = node('button', '复制会议号', 'btn btn-sm btn-outline');
+      copyBtn.type = 'button';
+      copyBtn.onclick = () => {
+        navigator.clipboard.writeText(item.provider_meeting_code).then(
+          () => notice('已复制会议号：' + item.provider_meeting_code),
+          () => notice('复制失败，请手动选择会议号。', true)
+        );
+      };
+      actions.append(copyBtn);
+    }
+
+    if (item.can_edit) {
+      const editBtn = node('button', '修改会议', 'btn btn-sm btn-outline');
+      editBtn.type = 'button';
+      editBtn.onclick = () => openMeetingEditor(item);
+      actions.append(editBtn);
+    }
+
+    if (item.can_cancel) {
+      const cancelBtn = node('button', '取消会议', 'btn btn-sm btn-outline sec-btn-danger');
+      cancelBtn.type = 'button';
+      cancelBtn.onclick = () => {
+        if (!window.confirm(`确认取消腾讯会议「${item.title}」？取消后将同步撤销远端会议并停止会前提醒。`)) return;
+        void perform(async () => {
+          await req('/api/meeting/bookings/' + item.id + '/cancel', { method: 'POST', data: {} });
+          await refreshAll('已提交取消腾讯会议请求。');
+        });
+      };
+      actions.append(cancelBtn);
+    }
+
+    li.append(actions);
+    return li;
   }
-  async function load(settings=true) {
+
+  function createDigestRow(item) {
+    const li = node('li', null, 'sec-item sec-item-digest');
+    const head = node('div', null, 'sec-item-head');
+    const badges = node('div', null, 'sec-badges');
+    badges.append(node('span', '定时简报', 'sec-badge sec-badge-digest'));
+    if (item.channel) badges.append(node('span', item.channel, 'sec-badge sec-badge-muted'));
+    head.append(badges);
+    head.append(node('span', formatTime(item.at), 'sec-item-time'));
+    li.append(head);
+
+    li.append(node('div', item.label, 'sec-item-title'));
+
+    if (item.token) {
+      const actions = node('div', null, 'sec-item-actions');
+      const laterBtn = node('button', '延后 30 分钟', 'btn btn-sm btn-outline');
+      laterBtn.type = 'button';
+      laterBtn.onclick = () => perform(async () => {
+        await reminderAction({ action: 'slot', token: item.token, value: 'later' });
+        await refreshAll('已延后本次简报 30 分钟。');
+      });
+      actions.append(laterBtn);
+
+      const skipBtn = node('button', '跳过本次', 'btn btn-sm btn-outline');
+      skipBtn.type = 'button';
+      skipBtn.onclick = () => perform(async () => {
+        await reminderAction({ action: 'slot', token: item.token, value: 'skip' });
+        await refreshAll('已跳过本次简报。');
+      });
+      actions.append(skipBtn);
+      li.append(actions);
+    }
+    return li;
+  }
+
+  function renderWorkbench() {
+    if (!wb) return;
+    const list = $('workbench-list');
+    list.replaceChildren();
+    for (const item of wb.items || []) {
+      if (item.kind === 'meeting') list.append(createMeetingRow(item));
+      else if (item.kind === 'memo') list.append(createMemoRow(item));
+      else if (item.kind === 'digest') list.append(createDigestRow(item));
+    }
+    if (!list.children.length) {
+      const empty = node('li', '当前时间范围内暂无待办提醒、会议或定时简报。你可以在上方快速添加一条新事项。', 'sec-empty');
+      list.append(empty);
+    }
+
+    $('workbench-status').textContent = `更新于 ${formatTime(wb.generated_at)} · 共 ${(wb.items || []).length} 项`;
+
+    // Overdue & Unscheduled buckets
+    const overdueList = $('workbench-overdue');
+    const overdueBox = $('bucket-overdue');
+    overdueList.replaceChildren();
+    for (const m of wb.overdue_memos || []) overdueList.append(createMemoRow(m));
+    $('bucket-overdue-count').textContent = String((wb.overdue_memos || []).length);
+    overdueBox.hidden = !(wb.overdue_memos || []).length;
+    if (currentView === 'overdue' && !overdueBox.hidden) overdueBox.open = true;
+
+    const unschList = $('workbench-unscheduled');
+    const unschBox = $('bucket-unscheduled');
+    unschList.replaceChildren();
+    for (const m of wb.unscheduled_memos || []) unschList.append(createMemoRow(m));
+    $('bucket-unscheduled-count').textContent = String((wb.unscheduled_memos || []).length);
+    unschBox.hidden = !(wb.unscheduled_memos || []).length;
+  }
+
+  // --- Render Preferences ("提醒与偏好") ---
+  function renderPreferences() {
+    if (!wb) return;
+    const pref = wb.preferences || {};
+    const rc = wb.reminder_center || {};
+    const vals = rc.values || {};
+    const policy = wb.notification_policy || {};
+    const emailState = policy.email_state || {};
+
+    const paused = rc.until && new Date(rc.until + 'Z') > new Date(rc.now || Date.now());
+    const stateEl = $('secretary-state');
+    if (stateEl) {
+      stateEl.textContent = !pref.enabled ? '智能秘书已停用' : paused ? '提醒暂停中' : '智能秘书已启用';
+      stateEl.dataset.state = !pref.enabled ? 'off' : paused ? 'paused' : 'on';
+    }
+
+    const pauseBtn = $('secretary-pause-btn');
+    if (pauseBtn) {
+      pauseBtn.hidden = !pref.enabled;
+      pauseBtn.textContent = paused ? '恢复提醒' : '暂停提醒';
+    }
+
+    if ($('secretary-toggle')) {
+      $('secretary-toggle').textContent = pref.enabled ? '停用' : '启用';
+    }
+
+    // Modes
+    document.querySelectorAll('#pref-mode-bar [data-mode]').forEach(btn => {
+      btn.classList.toggle('is-active', btn.dataset.mode === rc.mode);
+    });
+
+    // Per-event controls
+    const eventsEl = $('pref-events-list');
+    if (eventsEl && rc.events && rc.order) {
+      eventsEl.replaceChildren();
+      for (const eventKey of rc.order) {
+        const meta = rc.events[eventKey];
+        if (!meta) continue;
+        const [name, toggleKey, timeKey, desc] = meta;
+        const locked = Boolean(rc.locks?.[toggleKey]);
+        const enabled = Boolean(vals[toggleKey]);
+
+        const row = node('div', null, 'sec-event-row');
+        const info = node('div', null, 'sec-event-info');
+        info.append(node('strong', name));
+        info.append(node('small', locked ? rc.locks[toggleKey] : desc, 'muted'));
+        row.append(info);
+
+        const ctrl = node('div', null, 'sec-event-ctrl');
+        if (enabled && timeKey) {
+          if (timeKey.endsWith('_time')) {
+            const input = document.createElement('input');
+            input.type = 'time';
+            input.value = vals[timeKey] || '';
+            input.disabled = Boolean(rc.locks?.[timeKey]);
+            input.setAttribute('aria-label', name + '时间');
+            input.onchange = () => {
+              if (!input.value) return;
+              void perform(async () => {
+                await reminderAction({ action: 'patch', patch: { [timeKey]: input.value } });
+                await refreshAll(`已更新「${name}」时间。`);
+              });
+            };
+            ctrl.append(input);
+          } else if (timeKey.endsWith('_minutes')) {
+            const input = document.createElement('input');
+            input.type = 'number';
+            input.min = '1';
+            input.max = timeKey === 'meeting_reminder_minutes' ? '120' : '10080';
+            input.value = String(vals[timeKey] ?? 10);
+            input.disabled = Boolean(rc.locks?.[timeKey]);
+            input.className = 'sec-minutes-input';
+            input.setAttribute('aria-label', name + '提前分钟');
+            input.onchange = () => {
+              const num = Number(input.value);
+              if (!Number.isFinite(num) || num < 1) return;
+              void perform(async () => {
+                await reminderAction({ action: 'patch', patch: { [timeKey]: Math.round(num) } });
+                await refreshAll(`已更新「${name}」提前时间。`);
+              });
+            };
+            ctrl.append(input, node('small', '分钟前', 'muted'));
+          }
+        }
+
+        const sw = document.createElement('button');
+        sw.type = 'button';
+        sw.role = 'switch';
+        sw.className = 'sec-switch';
+        sw.setAttribute('aria-checked', String(enabled));
+        sw.setAttribute('aria-label', name);
+        sw.disabled = locked;
+        sw.onclick = () => perform(async () => {
+          await reminderAction({ action: 'patch', patch: { [toggleKey]: !enabled } });
+          await refreshAll(`${name}已${enabled ? '关闭' : '开启'}。`);
+        });
+        ctrl.append(sw);
+        row.append(ctrl);
+        eventsEl.append(row);
+      }
+    }
+
+    // Unified Notification Policy (2-state QQ / Email)
+    if ($('policy-strategy-badge')) {
+      $('policy-strategy-badge').textContent = policy.strategy_label || '通知策略';
+    }
+    if ($('policy-summary')) {
+      $('policy-summary').textContent = policy.summary || '';
+    }
+    if ($('policy-qq-label')) {
+      $('policy-qq-label').textContent = policy.qq_label || (rc.qq ? '已绑定 QQ 机器人' : '未绑定 QQ 机器人');
+    }
+    if ($('policy-email-display')) {
+      $('policy-email-display').textContent = emailState.email || '—';
+    }
+    if ($('policy-email-status')) {
+      const statusLabel = emailState.status_label || (emailState.configured ? '已配置可用' : '未配置');
+      $('policy-email-status').textContent = statusLabel;
+      const badgeCls = emailState.status === 'ready'
+        ? 'sec-badge-ok'
+        : emailState.status === 'error' || emailState.status === 'smtp_unconfigured'
+          ? 'sec-badge-high'
+          : 'sec-badge-warn';
+      $('policy-email-status').className = 'sec-badge ' + badgeCls;
+    }
+    if ($('policy-email-error')) {
+      const errText = (emailState.last_error || '').trim();
+      const statusLabel = (emailState.status_label || '').trim();
+      const showErr = Boolean(errText && errText !== statusLabel);
+      $('policy-email-error').hidden = !showErr;
+      $('policy-email-error').textContent = showErr ? errText : '';
+    }
+    if ($('inline-notify-email') && document.activeElement !== $('inline-notify-email')) {
+      $('inline-notify-email').value = emailState.email || '';
+    }
+
+    // Clean 2-state channel switches (NO dual spam mode)
+    const chBox = $('pref-channel-switches');
+    if (chBox) {
+      chBox.replaceChildren();
+      if (policy.qq_bound) {
+        const qqRow = node('div', null, 'sec-event-row');
+        qqRow.append(node('span', 'QQ 优先通知'));
+        const qqSw = document.createElement('button');
+        qqSw.type = 'button';
+        qqSw.role = 'switch';
+        qqSw.className = 'sec-switch';
+        qqSw.setAttribute('aria-checked', String(Boolean(vals.qq_enabled)));
+        qqSw.disabled = Boolean(rc.locks?.qq_enabled);
+        qqSw.onclick = () => perform(async () => {
+          await reminderAction({ action: 'patch', patch: { qq_enabled: !vals.qq_enabled, dual: false } });
+          await refreshAll('已更新 QQ 通道设置。');
+        });
+        qqRow.append(qqSw);
+        chBox.append(qqRow);
+      }
+      const mailRow = node('div', null, 'sec-event-row');
+      mailRow.append(node('span', policy.qq_bound ? '邮件备用兜底' : '邮件通知'));
+      const mailSw = document.createElement('button');
+      mailSw.type = 'button';
+      mailSw.role = 'switch';
+      mailSw.className = 'sec-switch';
+      mailSw.setAttribute('aria-checked', String(Boolean(vals.email_enabled)));
+      mailSw.disabled = Boolean(rc.locks?.email_enabled);
+      mailSw.onclick = () => perform(async () => {
+        await reminderAction({ action: 'patch', patch: { email_enabled: !vals.email_enabled, dual: false } });
+        await refreshAll('已更新邮件通道设置。');
+      });
+      mailRow.append(mailSw);
+      chBox.append(mailRow);
+    }
+
+    // Weather location & forecast state
+    if ($('location') && document.activeElement !== $('location')) {
+      $('location').value = pref.location || '';
+      $('location').dispatchEvent(new Event('regionloaded'));
+    }
+    const forecast = $('secretary-forecast-state');
+    const weather = wb.weather_status;
+    if (forecast) {
+      forecast.textContent = !weather || weather.state === 'unverified'
+        ? ''
+        : `天气预报：${({ fresh: '已有有效预报', cached: '使用有效缓存', retry: '暂时失败，等待自动重试', failed: '今日自动重试已结束，预报未生成' })[weather.state] || '待核实'}${weather.last_success_at ? '；上次获取：' + formatTime(new Date(weather.last_success_at * 1000).toISOString()) : ''}`;
+    }
+
+    // Quiet hours & work hours form
+    const settingsForm = $('secretary-settings');
+    if (settingsForm) {
+      for (const [key, value] of Object.entries(pref)) {
+        if (key === 'work_days') {
+          settingsForm.querySelectorAll('[name=work_days]').forEach(el => {
+            el.checked = String(value || '').split(',').includes(el.value);
+          });
+          continue;
+        }
+        const ctrl = settingsForm.elements.namedItem(key);
+        if (!ctrl) continue;
+        if (ctrl.type === 'checkbox') ctrl.checked = Boolean(value);
+        else ctrl.value = value ?? '';
+      }
+    }
+  }
+
+  // --- Render Logs ("发送记录") ---
+  const LOG_STATUS = {
+    pending: '待执行', email_pending: '待发邮件', retry: '等待重试', email_retry: '邮件重试',
+    sending: '发送中', email_sending: '发送中', sent: '已发送', email_sent: '已发送',
+    accepted: '平台已接收', delivered: '已确认送达', failed: '失败', superseded: '已跳过/替换',
+    delivery_unknown: '结果未知', email_unknown: '结果未知', email_fallback: '邮件兜底',
+    paused: '已暂停', unknown: '结果未知', skipped: '已跳过', dead: '失败', cancelled: '已取消',
+  };
+
+  function filteredLogs() {
+    const logs = wb?.reminder_center?.logs || [];
+    const g = $('log-filter-group')?.value || '';
+    const ch = $('log-filter-channel')?.value || '';
+    return logs.filter(x => (!g || x.group === g) && (!ch || x.channel === ch));
+  }
+
+  function renderLogs() {
+    const list = $('secretary-deliveries');
+    if (!list) return;
+    list.replaceChildren();
+    const rows = filteredLogs();
+    for (const d of rows) {
+      const li = node('li', null, 'sec-item sec-item-log');
+      const head = node('div', null, 'sec-item-head');
+      const badges = node('div', null, 'sec-badges');
+      badges.append(node('span', d.event || '通知', 'sec-badge sec-badge-muted'));
+      badges.append(node('span', d.channel || '—', 'sec-badge sec-badge-muted'));
+      badges.append(node('span', LOG_STATUS[d.status] || d.status || '待核实', 'sec-badge ' + (d.group === 'ok' ? 'sec-badge-ok' : d.group === 'bad' ? 'sec-badge-high' : 'sec-badge-warn')));
+      head.append(badges);
+      head.append(node('span', formatFullTime(d.sent || d.at), 'sec-item-time'));
+      li.append(head);
+      if (d.error) {
+        li.append(node('div', '说明：' + d.error, 'sec-item-meta muted'));
+      }
+      list.append(li);
+    }
+    if (!list.children.length) {
+      list.append(node('li', '暂无符合条件的发送记录。', 'sec-empty'));
+    }
+  }
+
+  // --- Render All Memos Tab ("全部备忘") ---
+  function syncMemoFilters() {
+    if (!$('memo-filters')) return;
+    const control = $('memo-status');
+    const isFocus = $('memo-view').value === 'focus';
+    if (isFocus) {
+      if (savedMemoStatus === null) savedMemoStatus = control.value;
+      control.value = 'open';
+    } else if (savedMemoStatus !== null) {
+      control.value = savedMemoStatus;
+      savedMemoStatus = null;
+    }
+    control.disabled = isFocus;
+  }
+
+  function renderMemosTab() {
+    if (!memoState) return;
+    const list = $('memo-list');
+    if (!list) return;
+    list.replaceChildren();
+    if ($('memo-scope')) {
+      $('memo-scope').hidden = memoState.view !== 'focus';
+      $('memo-scope').textContent = memoState.view === 'focus'
+        ? `${memoState.focus.date} · ${memoState.focus.selection_rule}`
+        : '';
+    }
+    const statusFilter = $('memo-status')?.value;
+    const rows = (memoState.memos || []).filter(m =>
+      statusFilter
+        ? (statusFilter === 'all' || statusFilter === m.status)
+        : (['open', 'done'].includes(m.status) && ($('show-done')?.checked || m.status === 'open'))
+    );
+
+    const statusLabels = { open: '未完成', done: '已完成', archived: '已归档', deleted: '回收站' };
+    for (const m of rows) {
+      const li = node('li', null, 'sec-item sec-item-memo');
+      const head = node('div', null, 'sec-item-head');
+      const badges = node('div', null, 'sec-badges');
+      badges.append(node('span', statusLabels[m.status] || m.status, 'sec-badge ' + (m.status === 'done' ? 'sec-badge-ok' : 'sec-badge-memo')));
+      if (m.priority === 'high') badges.append(node('span', '重要', 'sec-badge sec-badge-high'));
+      if (m.is_recurring || m.repeat_parent_id || (m.repeat && m.repeat !== 'none')) {
+        badges.append(node('span', REPEAT_LABELS[m.repeat] || '重复', 'sec-badge sec-badge-repeat'));
+      }
+      head.append(badges);
+      const tparts = [];
+      if (m.due_at) tparts.push('提醒 ' + formatTime(m.due_at));
+      if (m.deadline_at) tparts.push('截止 ' + formatTime(m.deadline_at));
+      head.append(node('span', tparts.join(' · ') || '未设时间', 'sec-item-time'));
+      li.append(head);
+      li.append(node('div', m.text, 'sec-item-title'));
+
+      const actions = node('div', null, 'sec-item-actions');
+      if (['archived', 'deleted'].includes(m.status)) {
+        const restore = node('button', '恢复', 'btn btn-sm btn-primary');
+        restore.type = 'button';
+        restore.onclick = () => perform(async () => {
+          const r = await secApi('memos/' + m.id, { status: 'restore', expected_revision: m.revision });
+          await refreshAll(r.message || '已恢复。');
+        });
+        actions.append(restore);
+      } else {
+        const toggleDone = node('button', m.status === 'done' ? '重新打开' : '完成', 'btn btn-sm btn-primary');
+        toggleDone.type = 'button';
+        toggleDone.onclick = () => perform(async () => {
+          const r = await secApi('memos/' + m.id, { status: m.status === 'done' ? 'open' : 'done', expected_revision: m.revision });
+          await refreshAll(r.message || '已更新状态。');
+        });
+        actions.append(toggleDone);
+
+        const edit = node('button', '编辑', 'btn btn-sm btn-outline');
+        edit.type = 'button';
+        edit.onclick = () => openMemoEditor(m);
+        actions.append(edit);
+
+        const arch = node('button', '归档', 'btn btn-sm btn-outline');
+        arch.type = 'button';
+        arch.onclick = () => perform(async () => {
+          const r = await secApi('memos/' + m.id, { status: 'archived', expected_revision: m.revision });
+          await refreshAll(r.message || '已归档。');
+        });
+        actions.append(arch);
+
+        const del = node('button', '删除', 'btn btn-sm btn-outline sec-btn-danger');
+        del.type = 'button';
+        del.onclick = () => {
+          const recurring = Boolean(m.is_recurring || m.repeat_parent_id || (m.repeat && m.repeat !== 'none'));
+          if (recurring) {
+            openMemoDeleteDialog(m);
+          } else {
+            void perform(async () => {
+              const r = await secApi('memos/' + m.id, { expected_revision: m.revision }, 'DELETE');
+              await refreshAll(r.message || '已移入回收站。');
+            });
+          }
+        };
+        actions.append(del);
+      }
+      li.append(actions);
+      list.append(li);
+    }
+    if (!list.children.length) {
+      list.append(node('li', '暂时没有符合条件的备忘记录。', 'sec-empty'));
+    }
+  }
+
+  // --- Data Loaders ---
+  async function loadWorkbench() {
+    wb = await secApi('workbench?' + new URLSearchParams({ view: currentView }).toString());
+    renderWorkbench();
+    renderPreferences();
+    renderLogs();
+  }
+
+  async function loadMemos() {
     syncMemoFilters();
-    const filters=$('memo-filters');
-    const suffix=filters?'?'+new URLSearchParams({view:$('memo-view').value,status_filter:$('memo-status').value,q:$('memo-search').value}).toString():'';
-    state=await api('center'+suffix);renderLists();renderPreferences(settings);
-    void loadAgenda();
-    if($('secretary-meetings-title'))$('secretary-meetings-title').textContent=filters && $('memo-view').value==='focus'?'今天的会议':filters && $('memo-view').value!=='all'?'所选日期的会议':'即将到来的会议';
-    $('secretary-channels').textContent=`QQ：${state.channels.qq_bound?'已绑定':'未绑定'}；邮箱：${state.channels.email_ready?'已配置':'未配置或已停用'}。`;
+    const filters = $('memo-filters');
+    const suffix = filters
+      ? '?' + new URLSearchParams({
+          view: $('memo-view').value,
+          status_filter: $('memo-status').value,
+          q: $('memo-search').value,
+        }).toString()
+      : '';
+    memoState = await secApi('center' + suffix);
+    renderMemosTab();
   }
-  function requirePreferences() {
-    if(!state)throw new Error('设置尚未加载，请先刷新页面。');
+
+  async function refreshAll(message) {
+    await loadWorkbench();
+    if (currentTab === 'memos' || memoState) {
+      await loadMemos();
+    }
+    if (message) notice(message);
   }
-  function acceptPreferences(result) {
-    // A successful write is authoritative even if the next read is unavailable.
-    state.preferences=result.preferences;renderPreferences();
+
+  // --- Modals: Memo Edit / Recurring Delete / Meeting Edit / Pause ---
+  function openMemoEditor(memo) {
+    const dlg = $('memo-editor');
+    if (!dlg) return;
+    const isRecurring = Boolean(memo.is_recurring || memo.repeat_parent_id || (memo.repeat && memo.repeat !== 'none'));
+    editingMemo = {
+      ...memo,
+      is_recurring: isRecurring,
+      originalDue: localInput(memo.due_at),
+      originalDeadline: localInput(memo.deadline_at),
+    };
+    $('memo-edit-text').value = memo.text || '';
+    $('memo-edit-due').value = editingMemo.originalDue;
+    $('memo-edit-deadline').value = editingMemo.originalDeadline;
+    $('memo-edit-priority').value = memo.priority || 'normal';
+    if ($('memo-edit-repeat')) {
+      $('memo-edit-repeat').value = memo.repeat || 'none';
+      $('memo-edit-repeat-until').value = memo.repeat_until || '';
+    }
+    const scopeBox = $('memo-edit-scope-box');
+    if (scopeBox) {
+      scopeBox.hidden = !isRecurring;
+      const firstRadio = scopeBox.querySelector('input[value="this"]');
+      if (firstRadio) firstRadio.checked = true;
+    }
+    $('memo-edit-result').textContent = '';
+    dlg.showModal();
   }
-  async function refreshAfterWrite(message,settings=true) {
-    try{await load(settings);notice(message);}
-    catch{notice(`${message} 最新状态暂未刷新，请刷新页面核对，避免重复提交。`,true);}
+
+  function openMemoDeleteDialog(memo) {
+    const dlg = $('memo-delete-dialog');
+    if (!dlg) return;
+    deletingMemo = memo;
+    $('memo-delete-summary').textContent = `事项：「${memo.text}」`;
+    const firstRadio = dlg.querySelector('input[name="memo_delete_scope"][value="this"]');
+    if (firstRadio) firstRadio.checked = true;
+    $('memo-delete-result').textContent = '';
+    dlg.showModal();
   }
-  async function perform(action) {
-    if(busy)return;busy=true;
-    document.querySelectorAll('.secretary-center button').forEach(b=>b.disabled=true);
-    try{await action();}catch(e){notice(e.name==='AbortError'?'请求超时。请刷新记录核实结果，避免重复提交。':e.message,true);}
-    finally{busy=false;document.querySelectorAll('.secretary-center button').forEach(b=>b.disabled=false);}
+
+  function openMeetingEditor(item) {
+    const dlg = $('meeting-editor');
+    if (!dlg) return;
+    editingMeeting = item;
+    $('meeting-edit-title').value = item.title || '';
+    $('meeting-edit-start').value = localInput(item.start_time);
+    const dur = String(item.duration_minutes || 60);
+    const durSel = $('meeting-edit-duration');
+    durSel.value = [...durSel.options].some(o => o.value === dur) ? dur : '60';
+    $('meeting-edit-result').textContent = '';
+    dlg.showModal();
   }
-  let memoAttempt=null;
-  $('memo-form').onsubmit=e=>{e.preventDefault();perform(async()=>{
-    const due=$('memo-due').value,data={text:$('memo-text').value,due_at:due?new Date(due).toISOString():null};
-    if($('memo-priority')){data.priority=$('memo-priority').value;const deadline=$('memo-deadline').value;data.deadline_at=deadline?new Date(deadline).toISOString():null;}
-    if($('memo-repeat') && $('memo-repeat').value!=='none'){data.repeat=$('memo-repeat').value;data.repeat_until=$('memo-repeat-until').value||null;}
-    const payload=JSON.stringify(data);
-    if(!memoAttempt || memoAttempt.payload!==payload)memoAttempt={payload,id:crypto.randomUUID()};
-    const result=await api('memos',{...data,request_id:memoAttempt.id});
-    memoAttempt=null;$('memo-form').reset();await refreshAfterWrite(result.idempotent?result.message:'已记下。',false);
-  });};
-  function acceptMemo(result) {
-    if(state && result.memo){state.memos=state.memos.map(m=>m.id===result.memo.id?result.memo:m);renderLists();}
-  }
-  let editing=null;
-  const localInput=value=>{if(!value)return '';const date=new Date(value);return new Date(date.getTime()-date.getTimezoneOffset()*60000).toISOString().slice(0,16);};
-  $('memo-reminder-shortcuts')?.addEventListener('click', event => {
-    const choice = event.target.closest('[data-remind-in]')?.dataset.remindIn;
+
+  // --- Event Listeners ---
+  $('workbench-view-pills')?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-view]');
+    if (!btn) return;
+    currentView = btn.dataset.view;
+    document.querySelectorAll('#workbench-view-pills .sec-pill').forEach(p => {
+      p.classList.toggle('is-active', p.dataset.view === currentView);
+    });
+    void perform(() => loadWorkbench());
+  });
+
+  $('memo-reminder-shortcuts')?.addEventListener('click', e => {
+    const choice = e.target.closest('[data-remind-in]')?.dataset.remindIn;
     if (!choice) return;
     const now = new Date();
     if (choice === 'tomorrow') {
@@ -146,46 +873,323 @@
     }
     $('memo-due').value = choice === 'none' ? '' : localInput(now);
   });
-  function openEditor(memo){
-    editing={...memo,originalDue:localInput(memo.due_at),originalDeadline:localInput(memo.deadline_at)};
-    $('memo-edit-text').value=memo.text;$('memo-edit-due').value=editing.originalDue;$('memo-edit-deadline').value=editing.originalDeadline;
-    $('memo-edit-priority').value=memo.priority||'normal';if($('memo-edit-repeat')){$('memo-edit-repeat-controls').hidden=Boolean(memo.repeat_parent_id);$('memo-edit-repeat').value=memo.repeat||'none';$('memo-edit-repeat-until').value=memo.repeat_until||'';}$('memo-edit-result').textContent='';$('memo-editor').showModal();
-  }
-  let savedMemoStatus=null;
-  function syncMemoFilters(){
-    if(!$('memo-filters'))return;
-    const control=$('memo-status'),focus=$('memo-view').value==='focus';
-    if(focus){if(savedMemoStatus===null)savedMemoStatus=control.value;control.value='open';}
-    else if(savedMemoStatus!==null){control.value=savedMemoStatus;savedMemoStatus=null;}
-    control.disabled=focus;
-  }
-  if($('memo-view'))$('memo-view').onchange=syncMemoFilters;
-  if($('memo-filters'))$('memo-filters').onsubmit=e=>{e.preventDefault();perform(async()=>{await load(false);notice('记录已刷新。');});};
-  if($('memo-edit-cancel'))$('memo-edit-cancel').onclick=()=>{$('memo-editor').close();editing=null;};
-  if($('memo-edit-form'))$('memo-edit-form').onsubmit=e=>{e.preventDefault();perform(async()=>{
-    if(!editing)return;
-    const data={text:$('memo-edit-text').value,priority:$('memo-edit-priority').value,expected_revision:editing.revision};
-    for(const [field,id,original] of [['due_at','memo-edit-due','originalDue'],['deadline_at','memo-edit-deadline','originalDeadline']]){
-      const value=$(id).value;if(value!==editing[original])data[field]=value?new Date(value).toISOString():null;
+
+  $('memo-form')?.addEventListener('submit', e => {
+    e.preventDefault();
+    void perform(async () => {
+      const due = $('memo-due')?.value;
+      const data = {
+        text: $('memo-text').value,
+        due_at: due ? new Date(due).toISOString() : null,
+      };
+      if ($('memo-priority')) {
+        data.priority = $('memo-priority').value;
+        const dl = $('memo-deadline')?.value;
+        data.deadline_at = dl ? new Date(dl).toISOString() : null;
+      }
+      if ($('memo-repeat') && $('memo-repeat').value !== 'none') {
+        data.repeat = $('memo-repeat').value;
+        data.repeat_until = $('memo-repeat-until')?.value || null;
+      }
+      const payload = JSON.stringify(data);
+      if (!memoAttempt || memoAttempt.payload !== payload) {
+        memoAttempt = { payload, id: crypto.randomUUID() };
+      }
+      const result = await secApi('memos', { ...data, request_id: memoAttempt.id });
+      memoAttempt = null;
+      $('memo-form').reset();
+      await refreshAll(result.idempotent ? result.message : '已添加事项。');
+    });
+  });
+
+  $('memo-edit-cancel')?.addEventListener('click', () => {
+    $('memo-editor').close();
+    editingMemo = null;
+  });
+
+  $('memo-edit-form')?.addEventListener('submit', e => {
+    e.preventDefault();
+    void perform(async () => {
+      if (!editingMemo) return;
+      const data = {
+        text: $('memo-edit-text').value,
+        priority: $('memo-edit-priority').value,
+        expected_revision: editingMemo.revision,
+      };
+      for (const [field, id, orig] of [
+        ['due_at', 'memo-edit-due', 'originalDue'],
+        ['deadline_at', 'memo-edit-deadline', 'originalDeadline'],
+      ]) {
+        const val = $(id).value;
+        if (val !== editingMemo[orig]) {
+          data[field] = val ? new Date(val).toISOString() : null;
+        }
+      }
+      const repeatChanged =
+        $('memo-edit-repeat') &&
+        ($('memo-edit-repeat').value !== (editingMemo.repeat || 'none') ||
+          $('memo-edit-repeat-until').value !== (editingMemo.repeat_until || ''));
+      if (repeatChanged) {
+        data.repeat = $('memo-edit-repeat').value;
+        data.repeat_until = $('memo-edit-repeat-until').value || null;
+      }
+      if (editingMemo.is_recurring) {
+        const chosen = document.querySelector('input[name="memo_edit_scope"]:checked')?.value || 'this';
+        data.edit_scope = chosen;
+      }
+      try {
+        const r = await secApi('memos/' + editingMemo.id, data);
+        $('memo-editor').close();
+        editingMemo = null;
+        await refreshAll(r.message || '已保存修改。');
+      } catch (err) {
+        $('memo-edit-result').textContent = err.message;
+        throw err;
+      }
+    });
+  });
+
+  $('memo-delete-cancel')?.addEventListener('click', () => {
+    $('memo-delete-dialog').close();
+    deletingMemo = null;
+  });
+
+  $('memo-delete-form')?.addEventListener('submit', e => {
+    e.preventDefault();
+    void perform(async () => {
+      if (!deletingMemo) return;
+      const scope = document.querySelector('input[name="memo_delete_scope"]:checked')?.value || 'this';
+      try {
+        const r = await secApi(
+          'memos/' + deletingMemo.id,
+          { edit_scope: scope, expected_revision: deletingMemo.revision },
+          'DELETE'
+        );
+        $('memo-delete-dialog').close();
+        deletingMemo = null;
+        await refreshAll(r.message || '已删除重复提醒。');
+      } catch (err) {
+        $('memo-delete-result').textContent = err.message;
+        throw err;
+      }
+    });
+  });
+
+  $('meeting-edit-cancel')?.addEventListener('click', () => {
+    $('meeting-editor').close();
+    editingMeeting = null;
+  });
+
+  $('meeting-edit-form')?.addEventListener('submit', e => {
+    e.preventDefault();
+    void perform(async () => {
+      if (!editingMeeting) return;
+      const startVal = $('meeting-edit-start').value;
+      if (!startVal) throw new Error('请选择会议开始时间。');
+      const payload = {
+        title: $('meeting-edit-title').value.trim(),
+        start_time: new Date(startVal).toISOString(),
+        duration_minutes: Number($('meeting-edit-duration').value),
+        revision: editingMeeting.revision,
+        request_id: crypto.randomUUID(),
+      };
+      try {
+        await req('/api/meeting/bookings/' + editingMeeting.id + '/update', {
+          method: 'POST',
+          data: payload,
+        });
+        $('meeting-editor').close();
+        editingMeeting = null;
+        await refreshAll('已提交修改，正在同步腾讯会议并更新会前提醒。');
+      } catch (err) {
+        $('meeting-edit-result').textContent = err.message;
+        throw err;
+      }
+    });
+  });
+
+  // Preferences & Reminder actions
+  $('pref-mode-bar')?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-mode]');
+    if (!btn) return;
+    const mode = btn.dataset.mode;
+    void perform(async () => {
+      await reminderAction({ action: 'mode', mode });
+      await refreshAll(`已切换至「${mode}」提醒模式。`);
+    });
+  });
+
+  $('inline-email-form')?.addEventListener('submit', e => {
+    e.preventDefault();
+    void perform(async () => {
+      const input = $('inline-notify-email');
+      const email = input.value.trim();
+      input.blur();
+      const r = await req('/api/account/notification-email', {
+        method: 'POST',
+        data: { email, email_enabled: Boolean(email) },
+      });
+      await refreshAll(r.message || '个人通知邮箱已保存并同步生效。');
+    });
+  });
+
+  $('weather-location-form')?.addEventListener('submit', e => {
+    e.preventDefault();
+    void perform(async () => {
+      const loc = $('location').value.trim();
+      const r = await secApi('settings', { location: loc });
+      await refreshAll(r.message || '天气地区已保存。');
+      if (loc) {
+        try {
+          $('secretary-weather-result').textContent = (await secApi('weather')).message;
+        } catch {
+          $('secretary-weather-result').textContent = '地区已保存，当前暂无法获取实时天气。';
+        }
+      }
+    });
+  });
+
+  $('secretary-weather')?.addEventListener('click', () => {
+    void perform(async () => {
+      $('secretary-weather-result').textContent = '正在查询已保存地区的实时天气…';
+      try {
+        const r = await secApi('weather');
+        $('secretary-weather-result').textContent = r.message;
+      } catch (err) {
+        $('secretary-weather-result').textContent = '本次天气查询未完成。';
+        throw err;
+      }
+    });
+  });
+
+  $('secretary-settings')?.addEventListener('submit', e => {
+    e.preventDefault();
+    void perform(async () => {
+      const form = $('secretary-settings');
+      const data = Object.fromEntries(new FormData(form));
+      for (const f of ['quiet_enabled', 'work_hours_only']) {
+        const ctrl = form.elements.namedItem(f);
+        if (ctrl) data[f] = ctrl.checked;
+      }
+      if (form.querySelectorAll('[name=work_days]').length) {
+        data.work_days = [...form.querySelectorAll('[name=work_days]:checked')].map(el => el.value).join(',');
+      }
+      if ('notification_interval_minutes' in data) {
+        data.notification_interval_minutes = Number(data.notification_interval_minutes);
+      }
+      const r = await secApi('settings', data);
+      await refreshAll(r.message || '偏好设置已保存。');
+    });
+  });
+
+  $('secretary-toggle')?.addEventListener('click', () => {
+    void perform(async () => {
+      const enabled = !wb?.preferences?.enabled;
+      const r = await secApi('settings', { enabled });
+      await refreshAll(enabled ? '智能秘书已启用。' : '智能秘书已停用。');
+    });
+  });
+
+  $('secretary-pause-btn')?.addEventListener('click', () => {
+    const rc = wb?.reminder_center;
+    const paused = rc?.until && new Date(rc.until + 'Z') > new Date(rc.now || Date.now());
+    if (paused) {
+      void perform(async () => {
+        await reminderAction({ action: 'pause' });
+        await refreshAll('已恢复提醒。');
+      });
+    } else {
+      $('pause-dialog')?.showModal();
     }
-    if($('memo-edit-repeat') && !editing.repeat_parent_id && ($('memo-edit-repeat').value!==(editing.repeat||'none') || $('memo-edit-repeat-until').value!==(editing.repeat_until||''))){data.repeat=$('memo-edit-repeat').value;data.repeat_until=$('memo-edit-repeat-until').value||null;}
-    try{const result=await api('memos/'+editing.id,data);acceptMemo(result);$('memo-editor').close();editing=null;await refreshAfterWrite(result.message,false);}
-    catch(error){$('memo-edit-result').textContent=error.name==='AbortError'?'结果尚未确认，请刷新核对；输入已保留。':error.message;throw error;}
-  });};
-  form.onsubmit=e=>{e.preventDefault();perform(async()=>{
-    requirePreferences();
-    const data=Object.fromEntries(new FormData(form));for(const f of flags){const control=form.elements.namedItem(f);if(control)data[f]=control.checked;}
-    if(form.querySelectorAll && form.querySelectorAll('[name=work_days]').length)data.work_days=[...form.querySelectorAll('[name=work_days]:checked')].map(el=>el.value).join(',');
-    if('notification_interval_minutes' in data)data.notification_interval_minutes=Number(data.notification_interval_minutes);
-    data.meeting_reminder_minutes=Number(data.meeting_reminder_minutes);
-    if(data.location===state.preferences.location)delete data.location;
-    const result=await api('settings',data);acceptPreferences(result);await refreshAfterWrite(result.message);
-  });};
-  $('secretary-toggle').onclick=()=>perform(async()=>{requirePreferences();const r=await api('settings',{enabled:!state.preferences.enabled});acceptPreferences(r);await refreshAfterWrite(state.preferences.enabled?'已启用。':'已停用个人秘书通知。');});
-  $('secretary-reset').onclick=()=>perform(async()=>{requirePreferences();if(!window.confirm('恢复默认提醒、通知渠道和武汉市洪山区天气？备忘和记录会保留。'))return;const r=await api('reset',{});acceptPreferences(r);await refreshAfterWrite(r.message);});
-  let testId=null;
-  $('secretary-test').onclick=()=>perform(async()=>{testId ||= crypto.randomUUID();const r=await api('test',{request_id:testId});testId=null;await refreshAfterWrite(r.message,false);});
-  $('show-done').onchange=()=>state&&renderLists();$('secretary-refresh').onclick=()=>perform(async()=>{await load(false);notice('记录已刷新。');});
-  $('secretary-weather').onclick=()=>perform(async()=>{$('secretary-weather-result').textContent='正在查询已保存地区的天气…';try{const r=await api('weather');$('secretary-weather-result').textContent=r.message;}catch(e){$('secretary-weather-result').textContent='本次天气查询未完成。';throw e;}});
-  perform(()=>load());
+  });
+
+  $('pause-cancel')?.addEventListener('click', () => $('pause-dialog')?.close());
+
+  $('pause-dialog')?.addEventListener('click', e => {
+    const preset = e.target.closest('[data-pause-preset]')?.dataset.pausePreset;
+    if (!preset) return;
+    let until;
+    if (preset === 'hour') {
+      until = new Date(Date.now() + 3600000).toISOString();
+    } else {
+      const d = new Date();
+      d.setDate(d.getDate() + 1);
+      d.setHours(8, 0, 0, 0);
+      until = d.toISOString();
+    }
+    void perform(async () => {
+      await reminderAction({ action: 'pause', until });
+      $('pause-dialog').close();
+      await refreshAll('已暂停提醒。');
+    });
+  });
+
+  $('pause-form')?.addEventListener('submit', e => {
+    e.preventDefault();
+    const val = $('pause-until-input').value;
+    if (!val) {
+      notice('请选择恢复时间。', true);
+      return;
+    }
+    void perform(async () => {
+      await reminderAction({ action: 'pause', until: new Date(val).toISOString() });
+      $('pause-dialog').close();
+      await refreshAll('已暂停提醒。');
+    });
+  });
+
+  $('secretary-test')?.addEventListener('click', () => {
+    void perform(async () => {
+      testId ||= crypto.randomUUID();
+      const r = await secApi('test', { request_id: testId });
+      testId = null;
+      await refreshAll(r.message || '测试通知已排队。');
+    });
+  });
+
+  $('secretary-reset')?.addEventListener('click', () => {
+    if (!window.confirm('恢复默认提醒设置、通知渠道和武汉市洪山区天气？备忘与历史记录将保留。')) return;
+    void perform(async () => {
+      const r = await secApi('reset', {});
+      await refreshAll(r.message || '已恢复默认设置。');
+    });
+  });
+
+  $('secretary-refresh')?.addEventListener('click', () => {
+    void perform(() => refreshAll('已刷新最新数据。'));
+  });
+
+  // Memo tab filters
+  $('memo-view')?.addEventListener('change', syncMemoFilters);
+  $('memo-filters')?.addEventListener('submit', e => {
+    e.preventDefault();
+    void perform(async () => {
+      await loadMemos();
+      notice('备忘列表已刷新。');
+    });
+  });
+  $('show-done')?.addEventListener('change', () => renderMemosTab());
+
+  // Logs filters & CSV export
+  $('log-filter-group')?.addEventListener('change', renderLogs);
+  $('log-filter-channel')?.addEventListener('change', renderLogs);
+  $('logs-export-csv')?.addEventListener('click', () => {
+    const rows = filteredLogs();
+    const csv = [
+      ['编号', '类型', '渠道', '计划时间', '发送时间', '状态', '说明'],
+      ...rows.map(r => [r.id, r.event, r.channel, r.at, r.sent, LOG_STATUS[r.status] || r.status, r.error]),
+    ]
+      .map(r => r.map(v => '"' + String(v ?? '').replace(/^[=+@-]/, "'$&").replaceAll('"', '""') + '"').join(','))
+      .join('\r\n');
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv' }));
+    link.download = '智能秘书发送记录.csv';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  });
+
+  // Initial Boot
+  const initialHash = window.location.hash.replace('#', '');
+  activateTab(VALID_TABS.has(initialHash) ? initialHash : 'upcoming', false);
+  void perform(() => loadWorkbench());
 })();

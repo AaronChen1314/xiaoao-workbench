@@ -40,9 +40,9 @@ def email_already_invoked(row):
     query=SecretaryDelivery.query.filter(SecretaryDelivery.user_id==row.user_id,
         SecretaryDelivery.event==row.event,SecretaryDelivery.id!=row.id,
         SecretaryDelivery.email_attempts>0,SecretaryDelivery.invocation_started_at.isnot(None))
-    if row.event=='memo_reminder':
+    if row.event in {'memo_reminder','deadline'}:
         query=query.filter(SecretaryDelivery.memo_id==row.memo_id,SecretaryDelivery.source_version==row.source_version)
-    elif row.event in {'morning_brief','weather_brief'}:
+    elif row.event in {'morning_brief','weather_brief','weekly','monthly','overdue'}:
         # Daily expiry retains the original schedule through quiet-hour defers.
         query=query.filter(SecretaryDelivery.source_version==row.source_version,SecretaryDelivery.expires_at==row.expires_at)
     else:

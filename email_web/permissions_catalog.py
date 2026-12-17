@@ -77,54 +77,6 @@ PERMISSION_GROUPS: tuple[dict, ...] = (
         ),
     },
     {
-        "id": "ai_hub",
-        "title": "AI 情报",
-        "description": "精选 AI 动态、热点综述、模型榜单与额度重置监控。",
-        "high_privilege": False,
-        "system_admin_only": True,
-        "items": (
-            {
-                "key": "ai_hub.view",
-                "label": "浏览 AI 情报与额度监控",
-                "dimension": "查看",
-                "description": "在登录态下访问 AI 情报栏目与资讯/榜单接口。",
-                "requires": (),
-                "default_granted": True,
-                "system_admin_only": True,
-                "high_privilege": False,
-            },
-        ),
-    },
-    {
-        "id": "formula",
-        "title": "AI 公式识别",
-        "description": "控制站内免费识别额度与云端历史同步功能。",
-        "high_privilege": False,
-        "system_admin_only": False,
-        "items": (
-            {
-                "key": "formula.recognize.use",
-                "label": "使用站内免费公式识别",
-                "dimension": "使用",
-                "description": "使用站内免费额度识别公式图片（可设定每日上限，关闭后仅可用自带 Key）。",
-                "requires": (),
-                "default_granted": True,
-                "system_admin_only": False,
-                "high_privilege": False,
-            },
-            {
-                "key": "formula.history.use",
-                "label": "保存与查看云端识别历史",
-                "dimension": "使用",
-                "description": "同步、查看与管理云端公式识别历史记录。",
-                "requires": (),
-                "default_granted": True,
-                "system_admin_only": False,
-                "high_privilege": False,
-            },
-        ),
-    },
-    {
         "id": "secretary",
         "title": "个人秘书与 QQ 助手",
         "description": "控制网页个人秘书与 QQ「小奥同学」机器人联动资格。",
@@ -164,25 +116,6 @@ PERMISSION_GROUPS: tuple[dict, ...] = (
         ),
     },
     {
-        "id": "research",
-        "title": "科研辅助工具",
-        "description": "论文投稿检查、内置光谱与鉴权科研导出（纯前端工具默认公开）。",
-        "high_privilege": False,
-        "system_admin_only": True,
-        "items": (
-            {
-                "key": "research.auth_tools.use",
-                "label": "使用需登录科研功能",
-                "dimension": "使用",
-                "description": "使用论文投稿检查、内置 NREL 光谱数据与鉴权导出能力。",
-                "requires": (),
-                "default_granted": True,
-                "system_admin_only": True,
-                "high_privilege": False,
-            },
-        ),
-    },
-    {
         "id": "team",
         "title": "团队协作与资源",
         "description": "高权限管理能力，仅限本团队内部协管使用，默认不勾选。",
@@ -213,7 +146,7 @@ PERMISSION_GROUPS: tuple[dict, ...] = (
                 "key": "team.resources.manage",
                 "label": "配置团队邮箱与会议资源",
                 "dimension": "管理",
-                "description": "平台共享资源统一由系统管理员配置和管理。",
+                "description": "共享资源由部署管理员配置。",
                 "requires": (),
                 "default_granted": False,
                 "system_admin_only": True,
@@ -248,13 +181,9 @@ PERMISSION_PRESETS: dict[str, dict] = {
             "meeting.calendar.view",
             "meeting.book.use",
             "meeting.series.use",
-            "ai_hub.view",
-            "formula.recognize.use",
-            "formula.history.use",
             "secretary.use",
             "assistant.web.use",
             "qq.assistant.use",
-            "research.auth_tools.use",
         ],
         "formula_daily_limit": 30,
         "select_all_emails": True,
@@ -262,18 +191,14 @@ PERMISSION_PRESETS: dict[str, dict] = {
     "basic": {
         "key": "basic",
         "label": "基础成员",
-        "description": "日常邮件提取、单场会议预约、公式识别与个人秘书。",
+        "description": "日常邮件提取、单场会议预约与个人秘书。",
         "permissions": [
             "mail.mailbox.view",
             "mail.code.use",
             "meeting.calendar.view",
             "meeting.book.use",
-            "ai_hub.view",
-            "formula.recognize.use",
-            "formula.history.use",
             "secretary.use",
             "assistant.web.use",
-            "research.auth_tools.use",
         ],
         "formula_daily_limit": 30,
         "select_all_emails": False,
@@ -281,12 +206,10 @@ PERMISSION_PRESETS: dict[str, dict] = {
     "readonly": {
         "key": "readonly",
         "label": "仅查看",
-        "description": "仅查看邮箱与会议日历，关闭验证码提取、会议预约及免费公式额度。",
+        "description": "仅查看邮箱与会议日历，关闭验证码提取与会议预约。",
         "permissions": [
             "mail.mailbox.view",
             "meeting.calendar.view",
-            "ai_hub.view",
-            "research.auth_tools.use",
         ],
         "formula_daily_limit": 0,
         "select_all_emails": False,
@@ -361,7 +284,6 @@ def normalize_permission_payload(
 
     granted = _expand_dependencies(raw_set)
 
-    # Enforce system-admin-only lock for ai_hub.view, research.auth_tools.use, and team.resources.manage.
     if not actor_is_system_admin:
         for locked_key in SYSTEM_ADMIN_ONLY_KEYS:
             if locked_key == "team.resources.manage":
@@ -738,9 +660,6 @@ def summarize_permissions(payload: dict, email_map: dict[int, object] | None = N
     """Build concise Chinese badge tags and detailed item list for UI display."""
     keys = set(payload.get("permissions") or [])
     email_ids = [int(eid) for eid in (payload.get("email_ids") or []) if str(eid).isdigit()]
-    formula_limit = payload.get("formula_daily_limit")
-    if formula_limit is None:
-        formula_limit = 30
 
     tags: list[str] = []
     if "mail.code.use" in keys:
@@ -755,13 +674,8 @@ def summarize_permissions(payload: dict, email_map: dict[int, object] | None = N
     elif "meeting.calendar.view" in keys:
         tags.append("仅看会议日历")
 
-    if "ai_hub.view" in keys:
-        tags.append("AI 情报")
 
-    if "formula.recognize.use" in keys:
-        tags.append(f"公式识别({formula_limit}张/天)")
-    elif "formula.history.use" in keys:
-        tags.append("公式历史只读")
+
 
     if "secretary.use" in keys and "qq.assistant.use" in keys:
         tags.append("秘书+QQ联动")
@@ -770,8 +684,6 @@ def summarize_permissions(payload: dict, email_map: dict[int, object] | None = N
     elif "qq.assistant.use" in keys:
         tags.append("QQ联动")
 
-    if "research.auth_tools.use" in keys:
-        tags.append("科研鉴权工具")
 
     team_labels = []
     if "team.overview.view" in keys:

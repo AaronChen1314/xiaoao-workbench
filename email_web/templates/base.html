@@ -13,6 +13,8 @@
   <script src="{{ url_for('static', filename='site-theme.js') }}?v=unified-14" data-default-theme="light" data-site-theme-assets></script>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/site-theme.css') }}?v=unified-13">
   {% endif %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/design-system.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/meeting-product.css') }}">
   {% block head %}{% endblock %}
   <style>
     body.workspace-page { display: flex; flex-direction: column; height: auto; min-height: 100vh; min-height: 100dvh; }
@@ -22,7 +24,7 @@
     .icp-link:hover, .icp-link:focus-visible { text-decoration: underline; }
   </style>
 </head>
-{% set focused_view = request.endpoint in ['login', 'dashboard', 'meeting_page', 'ai_hub.page', 'web_assistant.page'] %}
+{% set focused_view = request.endpoint in ['login', 'dashboard', 'meeting_page', 'web_assistant.page'] %}
 <body class="workspace-page{% if focused_view %} focused-workspace{% endif %}">
   {% if not focused_view %}
   <img class="bg-poster" src="{{ url_for('static', filename='assets/back.webp') }}" alt="background" loading="lazy">
@@ -35,16 +37,14 @@
   <nav class="navbar" aria-label="工作台导航">
     <a href="{{ url_for('index') }}" class="brand workspace-brand" aria-label="小奥工作台首页"><span class="workspace-brand-mark" aria-hidden="true">奥</span>小奥工作台</a>
     <div class="nav-links">
-      {% set hide_research_nav = request.endpoint in ['user_onboarding', 'account'] %}
       {% if current_user.is_authenticated %}
         <a href="{{ url_for('dashboard') }}" class="primary-nav-link{% if request.endpoint == 'dashboard' %} is-current{% endif %}" {% if request.endpoint == 'dashboard' %}aria-current="page"{% endif %}>邮件获取</a>
         {% if meeting_nav_allowed %}<a href="{{ url_for('meeting_page') }}" class="primary-nav-link{% if request.endpoint == 'meeting_page' %} is-current{% endif %}" {% if request.endpoint == 'meeting_page' %}aria-current="page"{% endif %}>腾讯会议预约</a>{% endif %}
         {% if config.get('WEB_ASSISTANT_ENABLED', True) and user_has_permission(current_user, 'assistant.web.use') %}<a href="{{ url_for('web_assistant.page') }}" class="assistant-nav-link{% if request.endpoint == 'web_assistant.page' %} is-current{% endif %}" {% if request.endpoint == 'web_assistant.page' %}aria-current="page"{% endif %}>小奥同学</a>{% endif %}
-        {% if not hide_research_nav %}<a href="{{ url_for('ai_hub.page') }}" class="primary-nav-link{% if request.endpoint == 'ai_hub.page' %} is-current{% endif %}" {% if request.endpoint == 'ai_hub.page' %}aria-current="page"{% endif %}>AI 情报</a>{% endif %}
         <details class="account-menu"><summary>{{ current_user.display_name or current_user.username }} <span aria-hidden="true">⌄</span></summary><div class="account-menu-items">
           <a href="{{ url_for('account') }}">个人中心</a>
           {% if can_open_xiaoao_secretary() %}<a href="{{ url_for('secretary_center.page', entry='xiaoao') }}">个人秘书</a>{% endif %}
-          {% if current_user.is_admin %}<a href="{{ url_for('module_members') if config.MODULE_MANAGEMENT_ENABLED else url_for('admin') }}" class="nav-admin">{{ '管理工作台' if config.MODULE_MANAGEMENT_ENABLED else '管理后台' }}</a>{% endif %}
+          {% if current_user.is_admin %}<a href="{{ url_for('management_home') if config.MODULE_MANAGEMENT_ENABLED else url_for('admin') }}" class="nav-admin">{{ '管理工作台' if config.MODULE_MANAGEMENT_ENABLED else '管理后台' }}</a>{% endif %}
           {% if config.CODEX_INVITE_ENABLED and current_user.is_system_admin %}<a href="{{ url_for('codex_invite.workbench') }}">邀请助手</a>{% endif %}
           <form method="post" action="{{ url_for('logout') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -54,7 +54,6 @@
       {% else %}
         <a href="{{ url_for('login', next='/dashboard') }}" class="primary-nav-link">邮件获取</a>
         <a href="{{ url_for('login', next='/meeting') }}" class="primary-nav-link">腾讯会议预约</a>
-        <a href="{{ url_for('ai_hub.page') }}" class="primary-nav-link{% if request.endpoint == 'ai_hub.page' %} is-current{% endif %}" {% if request.endpoint == 'ai_hub.page' %}aria-current="page"{% endif %}>AI 情报</a>
         <a href="{{ url_for('signup') }}" class="primary-nav-link">注册</a>
         <a href="{{ url_for('login') }}" class="primary-nav-link">登录</a>
       {% endif %}

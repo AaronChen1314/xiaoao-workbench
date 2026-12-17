@@ -1,7 +1,89 @@
 {% extends 'base.html' %}
 {% block title %}个人中心 · 小奥工作台{% endblock %}
 {% block content %}
+<link rel="stylesheet" href="{{ url_for('static',filename='css/meeting-space.css',v=1) }}">
+<script defer src="{{ url_for('static',filename='team-notice.js',v=4) }}"></script>
+<style>
+  .pne-card { margin-bottom: 16px; }
+  .pne-head { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:10px; margin-bottom:10px; }
+  .pne-head h3 { margin:0; font-size:16px; }
+  .pne-badge { display:inline-flex; align-items:center; gap:5px; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; background:#f3f4f6; color:#374151; border:1px solid #d1d5db; white-space:nowrap; flex-shrink:0; }
+  .pne-badge.is-ready { background:#ecfdf3; border-color:#abefc6; color:#067647; }
+  .pne-badge.is-warn { background:#fffaeb; border-color:#fedf89; color:#b54708; }
+  .pne-badge.is-err { background:#fef3f2; border-color:#fecdca; color:#b42318; }
+  .pne-meta { display:grid; gap:8px; padding:10px 12px; border-radius:10px; background:var(--site-panel-alt, #f8fafc); border:1px solid var(--site-border, #dce4f2); margin-bottom:12px; font-size:13.5px; }
+  .pne-meta-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; line-height:1.5; }
+  .pne-meta-label { color:var(--site-muted, #667085); white-space:nowrap; }
+  .pne-email-val { font-weight:600; overflow-wrap:anywhere; word-break:break-word; }
+  .pne-form-row { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+  .pne-form-row input[type="email"] { flex:1; min-width:220px; }
+  .pne-check { display:inline-flex; align-items:center; gap:6px; font-size:13px; margin:0; white-space:nowrap; }
+  .pne-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:10px; }
+  .pne-msg { margin:8px 0 0; font-size:13px; line-height:1.5; }
+  .pne-msg[hidden] { display:none !important; }
+  .pne-msg.is-ok { color:#067647; }
+  .pne-msg.is-err { color:#b42318; }
+  @media (max-width: 768px) {
+    .pne-form-row { flex-direction:column; align-items:stretch; }
+    .pne-form-row input[type="email"] { min-width:0; width:100%; }
+  }
+</style>
 <div class="glass-panel account-panel">
+<section class="section-box pne-card" id="notification-email" data-personal-notification-email>
+  <div class="pne-head">
+    <div>
+      <h3>个人通知邮箱与接收策略</h3>
+      <p class="hint" style="margin:3px 0 0;">个人通知邮箱（接收提醒与会议通知），仅对本人账号生效，无需填写 POP3 授权码。</p>
+    </div>
+    <span class="pne-badge" id="pne-status-badge" role="status">加载中…</span>
+  </div>
+  <div class="pne-meta">
+    <div class="pne-meta-row">
+      <span class="pne-meta-label">当前通知邮箱：</span>
+      <span class="pne-email-val" id="pne-current-email">加载中…</span>
+    </div>
+    <div class="pne-meta-row">
+      <span class="pne-meta-label">通知路由策略：</span>
+      <span class="pne-badge" id="pne-qq-badge">检测中…</span>
+      <span id="pne-policy-summary" class="hint">正在读取通知策略…</span>
+    </div>
+  </div>
+  <form id="pne-form" novalidate>
+    <div class="form-group" style="margin-bottom:8px;">
+      <label for="pne-email-input">个人通知邮箱（接收提醒与会议通知）</label>
+      <div class="pne-form-row">
+        <input id="pne-email-input" type="email" class="form-control" maxlength="255" placeholder="例如：yourname@qq.com" autocomplete="email">
+        <label class="pne-check"><input id="pne-enabled-input" type="checkbox" checked> 启用邮件接收与兜底</label>
+      </div>
+    </div>
+    <div class="pne-actions">
+      <button type="submit" class="btn btn-sm" id="pne-save-btn">保存邮箱</button>
+      <button type="button" class="btn btn-sm btn-outline" id="pne-test-btn">发送测试邮件</button>
+    </div>
+    <p id="pne-feedback" class="pne-msg" role="status" hidden></p>
+  </form>
+</section>
+{% for item in own_bindings %}
+<section class="section-box" id="personal-meeting-{{ item.id }}">
+  <h3>个人腾讯会议账号 · {{ item.label }}</h3>
+  <p>此账号仍由本人持有，不与团队共享。关联会议 {{ item.count }} 条，历史记录与个人设置保留。</p>
+  {% if item.blocked %}<p>{{ item.blocked }}</p>{% else %}
+  <details><summary>处理个人绑定或转入团队</summary>
+    <form method="post" action="{{ url_for('own_meeting_binding', cid=item.id) }}" style="display:grid;gap:12px;margin-top:10px">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="version" value="{{ item.version }}">
+      <select name="choice" class="form-control" required aria-label="账号处理方式">
+        <option value="">请选择处理方式</option>
+        <option value="unbind">解除个人绑定，再次绑定需扫码</option>
+        {% if item.transferable %}{% for name, token in item.targets %}<option value="{{ token }}">转入团队 · {{ name }}</option>{% endfor %}{% endif %}
+      </select>
+      <label><input type="checkbox" name="confirm" value="yes" required> 确认解除个人绑定。若转入团队，该团队管理员可授权成员使用，离队后账号仍归团队。</label>
+      <button class="btn btn-sm" type="submit">确认处理</button>
+    </form>
+  </details>
+  {% endif %}
+</section>
+{% endfor %}
 {% if is_independent_user %}
   <style>
     .indep-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
@@ -59,7 +141,7 @@
       <p class="hint" style="margin:4px 0 0;">当前为独立个人账号，数据完全私有隔离；以下邮箱、腾讯会议与团队设置均按需配置。</p>
     </div>
     <div class="indep-status-strip" aria-label="功能配置状态">
-      <span class="indep-pill {{ 'is-ok' if personal_email and personal_email.has_auth_code else '' }}">个人邮箱：{{ '已配置' if personal_email and personal_email.has_auth_code else '未配置' }}</span>
+      <span class="indep-pill {{ 'is-ok' if personal_email and personal_email.has_auth_code else '' }}">验证码提取邮箱（POP3）：{{ '已配置' if personal_email and personal_email.has_auth_code else '未配置' }}</span>
       <span class="indep-pill {{ 'is-ok' if personal_meeting and personal_meeting.provider_mode == 'tmeet_oauth' and personal_meeting.auth_status == 'authenticated' else '' }}">腾讯会议：{{ '已配置' if personal_meeting and personal_meeting.provider_mode == 'tmeet_oauth' and personal_meeting.auth_status == 'authenticated' else '未配置' }}</span>
       <span class="indep-pill {{ 'is-warn' if latest_join_request and latest_join_request.status == 'pending' else '' }}">团队状态：{{ '入队审核中' if latest_join_request and latest_join_request.status == 'pending' else '独立使用中' }}</span>
     </div>
@@ -72,8 +154,8 @@
         <span class="hint" style="margin:0;font-size:12px;">输入团队邀请码加入团队</span>
       </button>
       <button type="button" class="indep-step-btn" data-step-target="step-mail" role="tab" aria-selected="false">
-        <span class="indep-step-top"><span>绑定个人邮箱</span><span class="indep-step-state {{ 'is-ok' if personal_email and personal_email.has_auth_code else '' }}">{{ '已配置' if personal_email and personal_email.has_auth_code else '选填' }}</span></span>
-        <span class="hint" style="margin:0;font-size:12px;">开启「邮件获取」验证码提取</span>
+        <span class="indep-step-top"><span>验证码提取邮箱（POP3）</span><span class="indep-step-state {{ 'is-ok' if personal_email and personal_email.has_auth_code else '' }}">{{ '已配置' if personal_email and personal_email.has_auth_code else '选填' }}</span></span>
+        <span class="hint" style="margin:0;font-size:12px;">开启「邮件获取」验证码提取（与通知邮箱相互独立）</span>
       </button>
       <button type="button" class="indep-step-btn" data-step-target="step-meeting" role="tab" aria-selected="false">
         <span class="indep-step-top"><span>绑定腾讯会议</span><span class="indep-step-state {{ 'is-ok' if personal_meeting and personal_meeting.provider_mode == 'tmeet_oauth' and personal_meeting.auth_status == 'authenticated' else '' }}">{{ '已配置' if personal_meeting and personal_meeting.provider_mode == 'tmeet_oauth' and personal_meeting.auth_status == 'authenticated' else '选填' }}</span></span>
@@ -118,7 +200,7 @@
 
     <section class="indep-step-card" id="step-mail" hidden>
       <div class="indep-step-head">
-        <h3>绑定个人邮箱（选填）</h3>
+        <h3>验证码提取邮箱（POP3 · 选填）</h3>
         {% if personal_email and personal_email.has_auth_code %}
         <a class="btn btn-xs" href="{{ url_for('dashboard') }}">前往邮件获取 →</a>
         {% endif %}
@@ -167,6 +249,8 @@
       </section>
     </div>
   </details>
+
+
 
   <section class="section-box" id="account-devices" style="margin-top:14px;">
     <h3>登录设备管理</h3>
@@ -240,7 +324,7 @@
   <section class="section-box">
     <h3>账号使用情况与登录设备</h3>
     <div class="stats-grid">
-      <div class="stat-card"><div class="stat-name">身份</div><div class="stat-text">{% if account_user.is_system_admin %}系统管理员{% elif is_backup_admin %}备用管理员{% elif account_user.is_admin %}团队管理员{% else %}普通用户{% endif %}</div></div>
+      <div class="stat-card"><div class="stat-name">身份</div><div class="stat-text">{% if account_user.is_admin %}管理员{% else %}普通用户{% endif %}</div></div>
       <div class="stat-card"><div class="stat-name">所属团队</div><div class="stat-text">{{ team_label or '-' }}</div></div>
       <div class="stat-card"><div class="stat-name">可用邮箱</div><div class="stat-num">{{ email_count }}</div><div class="stat-label">个</div></div>
       <div class="stat-card"><div class="stat-name">最近登录 IP</div><div class="stat-text">{{ account_user.last_ip or '-' }}</div></div>
@@ -281,8 +365,9 @@
 </div>
 {% endblock %}
 {% block scripts %}
+{% include '_meeting_join_choice.html' %}
 {% if is_independent_user %}
-<script src="{{ url_for('static', filename='personal-bindings.js', v=3) }}"></script>
+<script src="{{ url_for('static', filename='personal-bindings.js', v=4) }}"></script>
 <script>
 (() => {
   const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
@@ -337,7 +422,7 @@
 
   document.getElementById('join-team-form')?.addEventListener('submit', async e => {
     e.preventDefault();
-    const res = await postJson('/api/personal/join-team', {
+    const res = await submitMeetingJoin({
       invite_code: document.getElementById('join-invite-code').value,
       applicant_note: document.getElementById('join-note')?.value || '',
     });
@@ -350,6 +435,7 @@
     const res = await postJson(`/api/personal/join-team/${id}/cancel`, {});
     if (res.ok) location.reload();
   });
+
 
 })();
 </script>

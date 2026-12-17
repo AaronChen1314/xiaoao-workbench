@@ -1,0 +1,60 @@
+{% extends 'base.html' %}
+{% block title %}管理后台 · 小奥工作台{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css', v=12) }}">{% endblock %}
+{% block content %}
+<section class="glass-panel manage-home">
+  <div class="manage-head">
+    <div>
+      <small>小奥工作台</small>
+      <h1>团队管理</h1>
+    </div>
+    {% if meeting_nav_allowed %}<a class="btn" href="{{ url_for('meeting_page') }}">＋ 预约会议</a>{% endif %}
+  </div>
+
+
+
+  <div class="manage-zone manage-zone-team" data-admin-home-layout="1-plus-2">
+    <div class="manage-zone-head">
+      <h2>团队管理</h2>
+    </div>
+
+    <div class="manage-row-primary" data-home-row="1">
+      <a class="manage-entry-card manage-entry-blue" href="{{ url_for('module_members') }}">
+        <span class="manage-card-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        </span>
+        <span class="manage-card-body">
+          <span class="manage-card-title-row">
+            <strong>团队成员</strong>
+            <span class="manage-card-badge">核心入口</span>
+          </span>
+          <span class="manage-card-desc">成员名录、角色管理、邀请码、入队审核、邮件获取及腾讯会议权限。</span>
+        </span>
+      </a>
+    </div>
+
+    <div class="manage-row-secondary" data-home-row="2">
+      <a class="manage-entry-card manage-entry-green" href="{{ url_for('team_meetings_hub') }}">
+        <span class="manage-card-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+        </span>
+        <span class="manage-card-body">
+          <span class="manage-card-title-row"><strong>团队腾讯会议</strong></span>
+          <span class="manage-card-desc">会议记录、变更、异常、共享账号、绑定授权及会议通知。</span>
+        </span>
+      </a>
+
+      <a class="manage-entry-card manage-entry-amber" href="{{ url_for('module_management', module='mail') }}">
+        <span class="manage-card-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+        </span>
+        <span class="manage-card-body">
+          <span class="manage-card-title-row"><strong>团队邮件管理</strong></span>
+          <span class="manage-card-desc">共享邮箱、连通性检查、验证码提取记录及邮件异常。</span>
+        </span>
+      </a>
+    </div>
+  </div>
+
+</section>
+{% endblock %}

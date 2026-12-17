@@ -15,28 +15,22 @@ from sqlalchemy import and_, case, func, or_
 
 from models import MeetingBooking, MeetingNotification, MeetingPreference, User, db
 from idle_schedule import idle_recovery_delay
-from shared_io import Lease
-
-
-def _notify_notifications_lane():
-    try:
-        from pg_notify import notify_lane
-        notify_lane('notifications')
-    except Exception:
-        pass
+from shared_io import serialized
 
 
 def notification_email(user: User) -> str:
-    if not user: return ""
-    preference = db.session.get(MeetingPreference, user.id)
-    return (preference.email if preference and preference.email else
-            user.username + "@qq.com" if user.username.isdigit() else user.alert_email or user.bound_email or "").strip()
+    if not user:
+        return ""
+    from personal_email_service import resolve_notification_email
+    return resolve_notification_email(user)["email"]
 
 
 def _recipient(user: User) -> str:
-    if not user: return ""
-    preference = db.session.get(MeetingPreference, user.id)
-    return "" if preference and not preference.email_enabled else notification_email(user)
+    if not user:
+        return ""
+    from personal_email_service import resolve_notification_email
+    state = resolve_notification_email(user)
+    return state["email"] if state["email_enabled"] else ""
 
 
 def snapshot(booking):
@@ -68,12 +62,13 @@ def enqueue_failure(booking, event="booking_failed"):
             pass
     db.session.commit()
     wake_mailer()
-    if count > 0:
-        _notify_notifications_lane()
     return count
 
 
 def enqueue(booking: MeetingBooking, event: str, *, scheduled_at=None, user_ids=None) -> int:
+    from models import NoticePlan, db
+    if booking and booking.id and db.session.get(NoticePlan, booking.id) is not None:
+        return 0
     scheduled_at = scheduled_at or datetime.utcnow()
     # One delivery: To the booking owner; selected system users are real Cc headers.
     ids = [booking.user_id]
@@ -94,8 +89,6 @@ def enqueue(booking: MeetingBooking, event: str, *, scheduled_at=None, user_ids=
     if event in {"booking_confirmed", "booking_changed"} and booking.status == "confirmed" and os.environ.get("MEETING_EMAIL_NOTIFICATION_ENABLED", "false").lower() == "true":
         schedule_reminders(booking)
     wake_mailer()
-    if count > 0:
-        _notify_notifications_lane()
     return count
 
 
@@ -186,6 +179,7 @@ def _fallback_window(row, now):
     return delivery_after(pref,now,'meeting_reminder')
 
 
+@serialized('notification',busy_result=0)
 def send_due(limit=5) -> int:
     from runtime_controls import notifications_paused
     now = datetime.utcnow()
@@ -216,148 +210,132 @@ def send_due(limit=5) -> int:
     if not db.session.query(MeetingNotification.id).filter(or_(actionable,deferred)).first():
         return 0
     if notifications_paused(): return 0
-    with Lease('notification') as lease:
-        if not lease.acquired:
-            return 0
-        reconsider_deferred(MeetingNotification,now)
-        # A crash after SMTP submission is ambiguous: do not automatically resend.
-        MeetingNotification.query.filter(MeetingNotification.channel == 'email', MeetingNotification.status == 'sending',
-            MeetingNotification.claimed_at < now-timedelta(minutes=2)).update(
-            {'status':'delivery_unknown','error_code':'MAIL_DELIVERY_UNKNOWN'})
-        # Retry only Resend's frozen HTTP requests inside the documented idempotency window.
-        MeetingNotification.query.filter(MeetingNotification.channel == 'email', MeetingNotification.status=='delivery_unknown',
-            MeetingNotification.error_code=='MAIL_DELIVERY_UNKNOWN',MeetingNotification.mail_provider=='resend',
-            MeetingNotification.first_attempt_at>now-timedelta(hours=23),MeetingNotification.attempts<3).update(
-            {'status':'retry','scheduled_at':now})
+    reconsider_deferred(MeetingNotification,now)
+    # A crash after SMTP submission is ambiguous: do not automatically resend.
+    MeetingNotification.query.filter(MeetingNotification.channel == 'email', MeetingNotification.status == 'sending',
+        MeetingNotification.claimed_at < now-timedelta(minutes=2)).update(
+        {'status':'delivery_unknown','error_code':'MAIL_DELIVERY_UNKNOWN'})
+    # Retry only Resend's frozen HTTP requests inside the documented idempotency window.
+    MeetingNotification.query.filter(MeetingNotification.channel == 'email', MeetingNotification.status=='delivery_unknown',
+        MeetingNotification.error_code=='MAIL_DELIVERY_UNKNOWN',MeetingNotification.mail_provider=='resend',
+        MeetingNotification.first_attempt_at>now-timedelta(hours=23),MeetingNotification.attempts<3).update(
+        {'status':'retry','scheduled_at':now})
+    db.session.commit()
+    query = MeetingNotification.query.filter(MeetingNotification.channel == 'email')
+    if not enabled:
+        # Normal meeting mail and operational mail_alert notifications are both
+        # disabled. Keep only explicit creation-failure alerts, which are the
+        # separate safety notification requested by the product. Retire any
+        # legacy mail_alert rows so they cannot keep sending after the switch.
+        MeetingNotification.query.filter(MeetingNotification.channel == 'email', MeetingNotification.event == "mail_delivery_alert",
+            MeetingNotification.status.in_(["pending", "retry"])).update({"status": "superseded", "error_code": "MEETING_MAIL_DISABLED"}, synchronize_session=False)
         db.session.commit()
-        query = MeetingNotification.query.filter(MeetingNotification.channel == 'email')
-        if not enabled:
-            # Normal meeting mail and operational mail_alert notifications are both
-            # disabled. Keep only explicit creation-failure alerts, which are the
-            # separate safety notification requested by the product. Retire any
-            # legacy mail_alert rows so they cannot keep sending after the switch.
-            MeetingNotification.query.filter(MeetingNotification.channel == 'email', MeetingNotification.event == "mail_delivery_alert",
-                MeetingNotification.status.in_(["pending", "retry"])).update({"status": "superseded", "error_code": "MEETING_MAIL_DISABLED"}, synchronize_session=False)
-            db.session.commit()
-            query = query.filter(or_(MeetingNotification.event == "booking_failed", MeetingNotification.event.like('qq_fallback_%')))
-        rows = (query.filter(MeetingNotification.status.in_(["pending", "retry"]),
-                MeetingNotification.scheduled_at <= now).order_by(case((MeetingNotification.event.in_(["booking_failed", "mail_delivery_alert"]), 0), else_=1), case((MeetingNotification.attempts == 0, 0), else_=1), MeetingNotification.id.desc()).limit(limit).all())
-        smtp_conn = None
-        smtp_cfg_key = None
+        query = query.filter(or_(MeetingNotification.event == "booking_failed", MeetingNotification.event.like('qq_fallback_%')))
+    rows = (query.filter(MeetingNotification.status.in_(["pending", "retry"]),
+            MeetingNotification.scheduled_at <= now).order_by(case((MeetingNotification.event.in_(["booking_failed", "mail_delivery_alert"]), 0), else_=1), case((MeetingNotification.attempts == 0, 0), else_=1), MeetingNotification.id.desc()).limit(limit).all())
+    for row in rows:
+        from worker_health import progress
+        progress('mail')
+        if time.monotonic()>deadline: break
+        row=MeetingNotification.query.filter_by(id=row.id, channel='email').populate_existing().with_for_update().first()
+        if row.status not in {'pending','retry'}:
+            db.session.rollback();continue
+        if row.event.startswith('qq_fallback_'):
+            from flask import current_app
+            if not current_app.config.get('QQ_ASSISTANT_ENABLED'):
+                db.session.rollback(); continue
+            try:
+                saved = json.loads(row.snapshot_json or '{}')
+            except (ValueError,TypeError):
+                saved = None
+            if (not isinstance(saved,dict) or
+                    saved.get('original_event') not in {'booking_confirmed','booking_changed','booking_cancelled','meeting_reminder'} or
+                    not all(isinstance(saved.get(key),str) and saved[key] for key in ('title','start','end','fallback_email'))):
+                row.status='failed';row.error_code='INVALID_QQ_FALLBACK_SNAPSHOT';db.session.commit();continue
+            try:
+                saved_start = datetime.fromisoformat(saved['start'])
+                saved_end = datetime.fromisoformat(saved['end'])
+                if saved_end <= saved_start: raise ValueError('Invalid notification window')
+            except (ValueError,TypeError,OverflowError):
+                row.status='failed';row.error_code='INVALID_QQ_FALLBACK_SNAPSHOT';db.session.commit();continue
+            original = saved.get('original_event')
+            if (row.revision != row.booking.revision or
+                (original == 'meeting_reminder' and (row.booking.status != 'confirmed' or row.booking.start_time <= now)) or
+                (original in {'booking_changed','booking_confirmed'} and (row.booking.status != 'confirmed' or row.booking.end_time <= now)) or
+                (original == 'booking_cancelled' and row.booking.status != 'cancelled')):
+                row.status='superseded';db.session.commit();continue
+        if row.event.startswith('qq_fallback_') and saved.get('original_event')=='meeting_reminder':
+            postponed=_fallback_window(row,datetime.utcnow())
+            if postponed>datetime.utcnow():
+                row.scheduled_at=postponed;row.error_code='PREFERENCE_DEFERRED';row.claimed_at=datetime.utcnow();db.session.commit();continue
+        # Retire legacy per-Cc rows and old reminders before any SMTP call.
+        if row.event not in {'booking_failed','mail_delivery_alert'} and not row.event.startswith('qq_fallback_') and row.user_id != row.booking.user_id:
+            row.status='superseded';db.session.commit();continue
+        if row.event in {'meeting_reminder','series_reminder'} and (row.revision!=row.booking.revision or row.booking.status!='confirmed' or row.booking.start_time<=now):
+            row.status='superseded';db.session.commit();continue
+        from meeting_mail_http import provider, payload, send, MailHTTPError
+        transport=provider()
+        if transport!='smtp':
+            import uuid
+            if row.mail_provider and row.mail_provider!=transport:
+                row.status='delivery_unknown';row.error_code='MAIL_TRANSPORT_CHANGED';db.session.commit();continue
+            if row.first_attempt_at and row.first_attempt_at<datetime.utcnow()-timedelta(hours=23):
+                row.status='delivery_unknown';row.error_code='HTTP_IDEMPOTENCY_EXPIRED';db.session.commit();continue
+            try:
+                if not row.http_payload_json:
+                    row.http_payload_json=json.dumps(payload(_message(row.booking,db.session.get(User,row.user_id),row.event,row.snapshot_json)),ensure_ascii=False)
+                    row.delivery_key=str(uuid.uuid4());row.mail_provider=transport
+            except MailHTTPError as exc:
+                row.error_code=exc.code;db.session.commit();continue
+        # Atomic claim prevents simultaneous web processes sending the same row.
+        changed = MeetingNotification.query.filter_by(id=row.id, status=row.status).update(
+            {"status": "sending", "claimed_at": now, "attempts": row.attempts+1}, synchronize_session=False)
+        db.session.commit()
+        if changed != 1: continue
+        db.session.refresh(row)
+        user = db.session.get(User, row.user_id)
+        if notifications_paused():
+            row.status='retry';row.scheduled_at=datetime.utcnow()+timedelta(seconds=30)
+            row.attempts=max(0,row.attempts-1);db.session.commit();break
+        postponed=_fallback_window(row,datetime.utcnow())
+        if postponed>datetime.utcnow():
+            row.status='retry';row.scheduled_at=postponed;row.error_code='PREFERENCE_DEFERRED'
+            row.claimed_at=datetime.utcnow();row.attempts=max(0,row.attempts-1);db.session.commit();continue
+        if transport!='smtp':
+            if not row.first_attempt_at: row.first_attempt_at=datetime.utcnow();db.session.commit()
+            try:
+                row.provider_message_id=send(json.loads(row.http_payload_json),row.delivery_key,transport)
+                row.status,row.sent_at,row.error_code='sent',datetime.utcnow(),None;sent+=1
+            except MailHTTPError as exc:
+                row.status='delivery_unknown' if exc.unknown else ('retry' if exc.retry and row.attempts<3 else 'failed')
+                row.error_code=exc.code;row.scheduled_at=datetime.utcnow()+timedelta(seconds=5*row.attempts)
+            db.session.commit();continue
+        submitted = False;accepted = False;smtp=None;phase='connect'
         try:
-            for row in rows:
-                from worker_health import progress
-                progress('mail')
-                if time.monotonic()>deadline: break
-                row=MeetingNotification.query.filter_by(id=row.id, channel='email').populate_existing().with_for_update().first()
-                if row.status not in {'pending','retry'}:
-                    db.session.rollback();continue
-                if row.event.startswith('qq_fallback_'):
-                    from flask import current_app
-                    if not current_app.config.get('QQ_ASSISTANT_ENABLED'):
-                        db.session.rollback(); continue
-                    try:
-                        saved = json.loads(row.snapshot_json or '{}')
-                    except (ValueError,TypeError):
-                        saved = None
-                    if (not isinstance(saved,dict) or
-                            saved.get('original_event') not in {'booking_confirmed','booking_changed','booking_cancelled','meeting_reminder'} or
-                            not all(isinstance(saved.get(key),str) and saved[key] for key in ('title','start','end','fallback_email'))):
-                        row.status='failed';row.error_code='INVALID_QQ_FALLBACK_SNAPSHOT';db.session.commit();continue
-                    try:
-                        saved_start = datetime.fromisoformat(saved['start'])
-                        saved_end = datetime.fromisoformat(saved['end'])
-                        if saved_end <= saved_start: raise ValueError('Invalid notification window')
-                    except (ValueError,TypeError,OverflowError):
-                        row.status='failed';row.error_code='INVALID_QQ_FALLBACK_SNAPSHOT';db.session.commit();continue
-                    original = saved.get('original_event')
-                    if (row.revision != row.booking.revision or
-                        (original == 'meeting_reminder' and (row.booking.status != 'confirmed' or row.booking.start_time <= now)) or
-                        (original in {'booking_changed','booking_confirmed'} and (row.booking.status != 'confirmed' or row.booking.end_time <= now)) or
-                        (original == 'booking_cancelled' and row.booking.status != 'cancelled')):
-                        row.status='superseded';db.session.commit();continue
-                if row.event.startswith('qq_fallback_') and saved.get('original_event')=='meeting_reminder':
-                    postponed=_fallback_window(row,datetime.utcnow())
-                    if postponed>datetime.utcnow():
-                        row.scheduled_at=postponed;row.error_code='PREFERENCE_DEFERRED';row.claimed_at=datetime.utcnow();db.session.commit();continue
-                # Retire legacy per-Cc rows and old reminders before any SMTP call.
-                if row.event not in {'booking_failed','mail_delivery_alert'} and not row.event.startswith('qq_fallback_') and row.user_id != row.booking.user_id:
-                    row.status='superseded';db.session.commit();continue
-                if row.event in {'meeting_reminder','series_reminder'} and (row.revision!=row.booking.revision or row.booking.status!='confirmed' or row.booking.start_time<=now):
-                    row.status='superseded';db.session.commit();continue
-                from meeting_mail_http import provider, payload, send, MailHTTPError
-                transport=provider()
-                if transport!='smtp':
-                    import uuid
-                    if row.mail_provider and row.mail_provider!=transport:
-                        row.status='delivery_unknown';row.error_code='MAIL_TRANSPORT_CHANGED';db.session.commit();continue
-                    if row.first_attempt_at and row.first_attempt_at<datetime.utcnow()-timedelta(hours=23):
-                        row.status='delivery_unknown';row.error_code='HTTP_IDEMPOTENCY_EXPIRED';db.session.commit();continue
-                    try:
-                        if not row.http_payload_json:
-                            row.http_payload_json=json.dumps(payload(_message(row.booking,db.session.get(User,row.user_id),row.event,row.snapshot_json)),ensure_ascii=False)
-                            row.delivery_key=str(uuid.uuid4());row.mail_provider=transport
-                    except MailHTTPError as exc:
-                        row.error_code=exc.code;db.session.commit();continue
-                # Atomic claim prevents simultaneous web processes sending the same row.
-                changed = MeetingNotification.query.filter_by(id=row.id, status=row.status).update(
-                    {"status": "sending", "claimed_at": now, "attempts": row.attempts+1}, synchronize_session=False)
-                db.session.commit()
-                if changed != 1: continue
-                db.session.refresh(row)
-                user = db.session.get(User, row.user_id)
-                if notifications_paused():
-                    row.status='retry';row.scheduled_at=datetime.utcnow()+timedelta(seconds=30)
-                    row.attempts=max(0,row.attempts-1);db.session.commit();break
-                postponed=_fallback_window(row,datetime.utcnow())
-                if postponed>datetime.utcnow():
-                    row.status='retry';row.scheduled_at=postponed;row.error_code='PREFERENCE_DEFERRED'
-                    row.claimed_at=datetime.utcnow();row.attempts=max(0,row.attempts-1);db.session.commit();continue
-                if transport!='smtp':
-                    if not row.first_attempt_at: row.first_attempt_at=datetime.utcnow();db.session.commit()
-                    try:
-                        row.provider_message_id=send(json.loads(row.http_payload_json),row.delivery_key,transport)
-                        row.status,row.sent_at,row.error_code='sent',datetime.utcnow(),None;sent+=1
-                    except MailHTTPError as exc:
-                        row.status='delivery_unknown' if exc.unknown else ('retry' if exc.retry and row.attempts<3 else 'failed')
-                        row.error_code=exc.code;row.scheduled_at=datetime.utcnow()+timedelta(seconds=5*row.attempts)
-                    db.session.commit();continue
-                submitted = False;phase='connect'
-                try:
-                    cfg=smtp_config()
-                    message=_message(row.booking,user,row.event,row.snapshot_json)
-                    message.replace_header('Message-ID',f'<meeting-{row.id}@email-fetcher.local>')
-                    if not cfg['username'] or not cfg['password'] or not message['To']:
-                        raise ValueError('incomplete SMTP configuration')
-                    key = (cfg['host'], cfg['port'], cfg['username'], cfg['password'])
-                    if smtp_conn is not None and smtp_cfg_key != key:
-                        try: smtp_conn.close()
-                        except Exception: pass
-                        smtp_conn = None
-                    if smtp_conn is None:
-                        smtp_conn=smtplib.SMTP_SSL(cfg['host'],cfg['port'],timeout=10,context=ssl.create_default_context())
-                        phase='login';smtp_conn.login(cfg['username'],cfg['password'])
-                        smtp_cfg_key = key
-                    phase='send';submitted=True
-                    refused=smtp_conn.send_message(message)
-                    row.status,row.sent_at,row.error_code='sent',datetime.utcnow(),('SMTP_PARTIAL_RECIPIENTS' if refused else None)
-                    sent+=1
-                except Exception as exc:
-                    rejected=isinstance(exc,(smtplib.SMTPRecipientsRefused,smtplib.SMTPSenderRefused,smtplib.SMTPDataError))
-                    row.status='delivery_unknown' if submitted and not rejected else ('retry' if row.attempts<3 else 'failed')
-                    row.error_code='SMTP_DELIVERY_UNKNOWN' if row.status=='delivery_unknown' else smtp_error_code(exc,phase)
-                    row.scheduled_at=datetime.utcnow()+timedelta(seconds=min(60,15*row.attempts))
-                    if smtp_conn is not None and not isinstance(exc, smtplib.SMTPRecipientsRefused):
-                        try: smtp_conn.close()
-                        except Exception: pass
-                        smtp_conn = None; smtp_cfg_key = None
-                db.session.commit()
+            cfg=smtp_config()
+            message=_message(row.booking,user,row.event,row.snapshot_json)
+            message.replace_header('Message-ID',f'<meeting-{row.id}@email-fetcher.local>')
+            if not cfg['username'] or not cfg['password'] or not message['To']:
+                raise ValueError('incomplete SMTP configuration')
+            smtp=smtplib.SMTP_SSL(cfg['host'],cfg['port'],timeout=10,context=ssl.create_default_context())
+            phase='login';smtp.login(cfg['username'],cfg['password'])
+            phase='send';submitted=True
+            refused=smtp.send_message(message)
+            accepted=True
+            row.status,row.sent_at,row.error_code='sent',datetime.utcnow(),('SMTP_PARTIAL_RECIPIENTS' if refused else None)
+            sent+=1
+        except Exception as exc:
+            rejected=isinstance(exc,(smtplib.SMTPRecipientsRefused,smtplib.SMTPSenderRefused,smtplib.SMTPDataError))
+            row.status='delivery_unknown' if submitted and not rejected else ('retry' if row.attempts<3 else 'failed')
+            row.error_code='SMTP_DELIVERY_UNKNOWN' if row.status=='delivery_unknown' else smtp_error_code(exc,phase)
+            row.scheduled_at=datetime.utcnow()+timedelta(seconds=min(60,15*row.attempts))
         finally:
             # Receipt of SMTP DATA success is authoritative; QUIT/close errors cannot undo it.
-            if smtp_conn is not None:
-                try: smtp_conn.close()
+            if smtp:
+                try: smtp.close()
                 except Exception: pass
-        return sent
+        db.session.commit()
+    return sent
 
 
 def enqueue_confirmation(booking):
@@ -411,22 +389,11 @@ def next_mail_delay(maximum=30, now=None):
 
 
 def mail_idle_seconds():
-    raw = os.environ.get('MEETING_MAIL_IDLE_SECONDS')
-    if raw is None:
-        url = os.environ.get('DATABASE_URL', '')
-        is_pg = url.startswith(('postgres://', 'postgresql'))
-        if not is_pg:
-            try:
-                from flask import has_app_context
-                if has_app_context() and db.engine.dialect.name == 'postgresql':
-                    is_pg = True
-            except Exception:
-                pass
-        return 5 if is_pg else 900
     try:
         # Enqueue paths call wake_mailer(), and scheduled messages use their
-        # exact due time. The fallback only repairs missed wakeups.
-        return max(1, min(900, float(raw)))
+        # exact due time. The fallback only repairs missed wakeups, so it can
+        # be longer than five minutes and let Neon scale to zero while idle.
+        return max(1, min(900, float(os.environ.get('MEETING_MAIL_IDLE_SECONDS', '900'))))
     except (ValueError, OverflowError):
         return 900
 
@@ -456,7 +423,9 @@ def start_mailer(app):
                         monitor_mail()
                         next_maintenance = now + maximum
                     send_due()
-                    delay = next_mail_delay(idle_recovery_delay(maximum))
+                    from notice_dispatch import dispatch_due
+                    busy = dispatch_due()
+                    delay = next_mail_delay(min(1 if busy else 10, idle_recovery_delay(maximum)))
                     db.session.remove()
             except Exception:
                 app.logger.warning("meeting_notification_cycle_failed")

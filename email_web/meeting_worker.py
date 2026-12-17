@@ -20,14 +20,6 @@ logger = logging.getLogger(__name__)
 _worker_wakeup = threading.Event()
 
 
-def _notify_lane_safe(lane: str):
-    try:
-        from pg_notify import notify_lane
-        notify_lane(lane)
-    except Exception:
-        pass
-
-
 def _parse_meeting_time(value: str):
     try:
         if not isinstance(value, str):
@@ -284,7 +276,6 @@ def finish_success(snapshot, info):
     elif snapshot['original'] != 'pending' and booking.status == 'cancelled':
         from meeting_notifications import enqueue
         enqueue(booking, 'booking_cancelled')
-    _notify_lane_safe('notifications')
     return True
 
 
@@ -341,7 +332,6 @@ def finish_error(snapshot, exc):
     if snapshot['original'] in {'pending','update_pending'}:
         from meeting_notifications import enqueue_failure
         enqueue_failure(booking)
-    _notify_lane_safe('notifications')
     logger.warning("meeting_create_failed booking_id=%s code=%s", booking.id, exc.code)
 
 

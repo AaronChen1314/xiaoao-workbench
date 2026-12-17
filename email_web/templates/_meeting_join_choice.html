@@ -1,0 +1,49 @@
+<dialog id="meeting-join-choice" aria-labelledby="meeting-choice-heading" style="width:min(440px,90vw);box-sizing:border-box;border:1px solid #9baac1;border-radius:16px;padding:22px;color:inherit;background:var(--site-panel,#fff)">
+  <form method="dialog" style="display:grid;gap:14px;line-height:1.6">
+    <h3 id="meeting-choice-heading" style="margin:0">入队后如何处理个人会议账号？</h3>
+    <strong data-choice-target></strong>
+    <label><input type="radio" name="binding" value="keep" checked> 保留个人绑定，暂不共享。入队后使用团队账号，可稍后在个人中心处理。</label>
+    <label><input type="radio" name="binding" value="unbind"> 解除个人绑定，释放账号。再次绑定需持有人扫码。</label>
+    <label><input type="radio" name="binding" value="transfer"> 转为团队账号。团队管理员可管理和授权成员使用，离队后仍归团队。</label>
+    <p class="hint" data-choice-note></p>
+    <div style="display:flex;gap:12px;flex-wrap:wrap">
+      <button class="btn btn-outline" value="cancel">取消</button>
+      <button class="btn" value="confirm">确认选择并继续</button>
+    </div>
+  </form>
+</dialog>
+<script>
+async function submitMeetingJoin(payload) {
+  const send = async body => {
+    const response = await fetch({{ url_for('api_personal_join_team')|tojson }}, {
+      method:'POST', headers:{'Content-Type':'application/json','X-CSRFToken':csrfToken},
+      body:JSON.stringify(body)
+    });
+    const data = await response.json();
+    return {ok:response.ok && data.ok === true, data};
+  };
+  try {
+    const res = await send(payload);
+    const p = res.data.binding_prompt;
+    if (!p) return res;
+    const dialog = document.getElementById('meeting-join-choice');
+    if (dialog.open) return res;
+    const form = dialog.querySelector('form');
+    form.reset();
+    dialog.returnValue = '';
+    dialog.querySelector('[data-choice-target]').textContent = p.label + ' → ' + p.team;
+    form.querySelector('[value=transfer]').disabled = !!p.blocked || !p.transferable;
+    form.querySelector('[value=unbind]').disabled = !!p.blocked;
+    dialog.querySelector('[data-choice-note]').textContent = (p.blocked || (!p.transferable ? '当前授权无法直接迁移。' : '')) +
+      '历史会议和个人设置保留。审核入队仅在通过后执行，申请被拒或撤销不改变绑定。';
+    const confirmed = await new Promise(resolve => {
+      dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), {once:true});
+      dialog.showModal();
+    });
+    if (!confirmed) return {ok:false,data:{error:'已取消，未更改绑定。'}};
+    return await send({...payload,binding_token:p.token,binding_choice:form.elements.binding.value});
+  } catch {
+    return {ok:false,data:{error:'未收到入队结果，请刷新核对账号状态。'}};
+  }
+}
+</script>

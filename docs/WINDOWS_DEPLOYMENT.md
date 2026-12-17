@@ -2,6 +2,24 @@
 
 本手册适用于在自己的 Windows 电脑上部署小奥工作台的管理员。部署使用 Windows 普通账户。**应用管理员**负责连接服务、管理普通成员及授予权限，**普通用户**使用本人或已获授权的资源。
 
+## 立即从公开源码部署
+
+> 请从 https://github.com/AaronChen1314/xiaoao-workbench 克隆当前 main，在 Windows 普通账户下按 docs/WINDOWS_DEPLOYMENT.md 用 deploy/windows/install_source.py 部署小奥工作台，验证本机健康检查并打开首次设置，账号和 API 由我自己填写。
+
+在可执行命令的 Agent 中发送上面一句即可。手动操作时，在 Windows x64 的普通 PowerShell 中确认有 Git、Python 3.11+ 和 pip，再执行以下命令。无需预装 Skill。首次需要连接 GitHub、Python 官网和 PyPI。
+
+```powershell
+git clone https://github.com/AaronChen1314/xiaoao-workbench.git
+Set-Location xiaoao-workbench
+python deploy/windows/install_source.py
+```
+
+如果只有 Python 启动器，把最后一行的 `python` 换成 `py -3.12`（已安装 3.12 时）。已有干净副本可从仓库根目录直接运行最后一行。更新前先退出旧实例，备份整个数据目录，再执行 `git pull --ff-only` 并重新运行安装命令。存在本地改动时请保留原目录并另选空目录克隆。
+
+构建器核对内嵌 Python 和 SQLAlchemy 的 SHA-256，缓存位于 `%LOCALAPPDATA%\XiaoAoWorkbench\builds`。本机计算的 ZIP 摘要用于检查缓存完整性。启动后看到本机地址和 `setup_required=True` 表示可设置首位管理员，`False` 表示已有账号。不要把带令牌的首次设置网址发给别人。若 PowerShell 策略阻止脚本，请手动解压本机构建的 ZIP 并双击启动器，无需关闭安全策略。若希望只生成 ZIP，追加 `--build-only`。
+
+本机页面仅供这台电脑访问。其他电脑上的成员无法直接使用 127.0.0.1 激活链接。不要直接将本机服务映射到公网。桌面版 SQLite 不启动完整的 PostgreSQL 后台任务链，提醒保存成功不能证明通知送达。
+
 ## 1. 选择安装包
 
 | 获取方式 | 适用情况 |

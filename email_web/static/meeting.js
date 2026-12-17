@@ -59,7 +59,7 @@ const draftTeamId = form?.dataset.teamId || '';
 const draftCredId = form?.dataset.credentialId || '';
 const draftScope = [draftAccount || '', draftTeamId, draftCredId].join(':');
 const draftKey = 'workbench-meeting-draft:' + draftScope;
-const prefsKey = draftAccount ? 'workbench-meeting-prefs:' + draftAccount : '';
+const prefsKey = draftAccount ? 'workbench-meeting-prefs:' + draftScope : '';
 function saveMeetingPrefs() {
   if (!prefsKey || !canBook) return;
   try {
@@ -94,6 +94,8 @@ function saveMeetingDraft() {
       account: draftScope,
       savedAt: Date.now(),
       title: titleSelect.value === '其他' ? '' : titleSelect.value,
+      custom: titleSelect.value === '其他' ? customTitle?.value : '',
+      description: document.getElementById('meeting-description')?.value,
       start: startInput.value,
       duration: durationInput.value,
     }));
@@ -109,6 +111,15 @@ function restoreMeetingDraft() {
       return false;
     }
     if ([...titleSelect.options].some(option => option.value === draft.title)) titleSelect.value = draft.title;
+    if (draft.custom && customTitle) {
+      titleSelect.value = '其他';
+      customTitle.value = draft.custom;
+    }
+    const description = document.getElementById('meeting-description');
+    if (draft.description && description) {
+      description.value = draft.description;
+      description.closest('details').open = true;
+    }
     if (new Date(draft.start + '+08:00').getTime() > Date.now()) startInput.value = draft.start;
     if ([...durationInput.options].some(option => option.value === draft.duration)) durationInput.value = draft.duration;
     syncCustomTitle();
@@ -119,7 +130,40 @@ function restoreMeetingDraft() {
   } catch (_error) { return false; }
 }
 if (!restoreMeetingDraft()) restoreMeetingPrefs();
+// One explicit preset per account. Keep private notes and recipients out of persistent storage.
+function initMeetingPreset() {
+  const save = document.getElementById('save-preset');
+  if (!save || !canBook) return;
+  const use = document.getElementById('use-preset');
+  const remove = document.getElementById('remove-preset');
+  const status = document.getElementById('preset-status');
+  const key = 'meeting-preset:' + draftScope;
+  const refresh = () => { use.hidden = remove.hidden = !localStorage.getItem(key); };
+  const run = fn => {
+    try { fn(); refresh(); } catch { status.textContent = '浏览器存储不可用'; }
+  };
+  run(refresh);
+  save.onclick = () => run(() => {
+    if (titleSelect.value === '其他' && !customTitle.reportValidity()) return;
+    localStorage.setItem(key, JSON.stringify({title:effectiveTitle(), duration:durationInput.value}));
+    status.textContent = '已在本机保存主题和时长';
+  });
+  use.onclick = () => run(() => {
+    const preset = JSON.parse(localStorage.getItem(key));
+    if (!preset || typeof preset.title !== 'string' || ![...durationInput.options].some(o=>!o.hidden && o.value===preset.duration)) {
+      status.textContent = '此设置不适用于当前预约方式'; return;
+    }
+    titleSelect.value = [...titleSelect.options].some(o=>o.value===preset.title) ? preset.title : '其他';
+    customTitle.value = titleSelect.value==='其他' ? preset.title : '';
+    durationInput.value = preset.duration;
+    for (const field of [titleSelect,durationInput]) field.dispatchEvent(new Event('change',{bubbles:true}));
+    status.textContent = '已套用主题和时长，时间与通知不变';
+  });
+  remove.onclick = () => run(() => { localStorage.removeItem(key); status.textContent = '已删除常用设置'; });
+}
+initMeetingPreset();
 form?.addEventListener('change', saveMeetingDraft);
+document.getElementById('meeting-description')?.addEventListener('input', saveMeetingDraft);
 const adminPicker=document.getElementById('recipient-admin');adminPicker?.addEventListener('change',()=>{document.querySelectorAll('.recipient-option').forEach(row=>{const visible=!adminPicker.value||row.dataset.adminId===adminPicker.value;row.hidden=!visible;row.style.display=visible?'block':'none';if(!visible)row.querySelector('input').checked=false;});});
 mode.addEventListener('change',()=>{const instant=mode.value==='instant',series=mode.value==='series';const seriesPanel=document.getElementById('series-panel');document.getElementById('start-group').hidden=instant;startInput.required=!instant;if(seriesPanel){seriesPanel.hidden=instant;seriesPanel.open=series;}document.getElementById('meeting-calendar').hidden=instant;document.getElementById('submit-meeting').hidden=series;document.getElementById('submit-meeting').textContent=instant?'立即创建会议':'预约一次';const seriesButton=document.getElementById('series-meeting');if(seriesButton)seriesButton.textContent='创建周期会议';document.getElementById('mode-hint').textContent=instant?'从现在开始，无需选择时间。':series?'选择频率和结束方式，系统一次性检查全部场次。':'在指定时间开始一次会议。';Array.from(durationInput.options).forEach(x=>x.hidden=instant&&Number(x.value)>120);if(instant&&Number(durationInput.value)>120)durationInput.value='120';});mode.dispatchEvent(new Event('change'));
 const progressBox=document.getElementById('meeting-progress'),progressTitle=document.getElementById('meeting-progress-title'),progressDetail=document.getElementById('meeting-progress-detail'),progressBar=document.getElementById('meeting-progress-bar'),progressElapsed=document.getElementById('meeting-progress-elapsed'),progressRefresh=document.getElementById('meeting-progress-refresh');let activeWatch=null,submitting=false;
@@ -200,6 +244,11 @@ progressRefresh?.addEventListener('click', async () => {
 async function submitMeeting(url, payload, button) {
     if (form.dataset?.teamId) payload.team_id = form.dataset.teamId;
     if (form.dataset?.credentialId) payload.credential_id = form.dataset.credentialId;
+  if (document.getElementById('team-picker')) {
+    if (!window.meetingNoticePayload) {msg.textContent='通知名单加载失败或尚未就绪，请刷新后重试';msg.className='alert alert-warning';return;}
+    try {Object.assign(payload,window.meetingNoticePayload());}
+    catch(e){msg.textContent=e.message;msg.className='alert alert-warning';return;}
+  }
   if (activeWatch || submitting) {
     msg.textContent = '当前请求仍在处理中，请先查看处理结果。';
     msg.className = 'alert alert-warning';
@@ -214,10 +263,24 @@ async function submitMeeting(url, payload, button) {
       return;
     }
   }
+  let warning = '';
+  if (payload.notice && payload.end_time && window.meetingOverlap) {
+    submitting = true;
+    button.disabled = true;
+    try {
+      warning = await window.meetingOverlap(payload);
+    } catch {
+      warning = '暂时无法核对团队日程，提交时仍会检查账号冲突。';
+    } finally {
+      submitting = false;
+      button.disabled = false;
+    }
+  }
   const summary = payload.title + '\n' + (url.includes('instant') ? '立即开始' : new Date(payload.start_time).toLocaleString('zh-CN', {timeZone:'Asia/Shanghai'})) +
-      '（北京时间）\n时长：' + payload.duration_minutes + ' 分钟\n邮件通知：' + (payload.recipient_user_ids?.length || 0) + ' 人' +
+      '（北京时间）\n时长：' + payload.duration_minutes + ' 分钟\n通知已选 ' + (payload.recipient_user_ids?.length || 0) + ' 人 ' +
+      (payload.notice ? '· 可通知 ' + document.getElementById('team-picker').dataset.reachable + ' 人 ' : '') + (payload.notice?.channels||[]).map(c=>c==='qq'?'QQ':'邮件').join(' + ') +
     (url.includes('series') ? '\n周期：' + payload.frequency + '，' + (payload.count ? payload.count + ' 次' : '截至 ' + payload.until) : '');
-  if (!confirm('确认会议安排：\n' + summary)) return;
+  if (!confirm('确认会议安排：\n' + summary + (warning ? '\n\n' + warning : ''))) return;
   saveMeetingDraft();
   submitting = true;
   button.disabled = true;
@@ -257,6 +320,7 @@ async function submitMeeting(url, payload, button) {
     );
     try {
       sessionStorage.removeItem('meeting-submit');
+      window.clearNoticeDraft?.();
       sessionStorage.removeItem(draftKey);
     } catch (_error) {}
     saveMeetingPrefs();
@@ -324,7 +388,7 @@ function downloadIcs({title,startIso,endIso,code,joinUrl}){
     'VERSION:2.0',
     'PRODID:-//XiaoAo Workbench//Meeting//ZH',
     'BEGIN:VEVENT',
-    `UID:${crypto.randomUUID?.()||Date.now()}@work.chenaoyue.cn`,
+    `UID:${crypto.randomUUID?.()||Date.now()}@xiaoao.local`,
     `DTSTAMP:${fmt(new Date().toISOString())}`,
     `DTSTART:${fmt(startIso)}`,
     `DTEND:${fmt(endIso)}`,
@@ -740,7 +804,7 @@ async function loadCalendar(){
     calendarLoadedDate='';
     calendarStatus.textContent='';
     showCalendarAvailability(false, canBook
-      ? '暂无占用数据，可继续选时间。提交时仍会检查冲突。'
+      ? '本站暂无占用记录，提交时会再次检查账号冲突。'
       : '暂无占用数据，可继续选时间。');
     renderCalendarSlots();
   }

@@ -1,0 +1,208 @@
+{% extends 'base.html' %}
+{% block title %}团队腾讯会议 · 小奥工作台{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='css/module-management.css', v=13) }}">{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/meeting-space.css', v=1) }}">
+<div class="glass-panel module-panel admin-workspace admin-theme-green" data-team-meetings-hub="1" data-active-tab="{{ active_tab }}">
+  <!-- Compact Green-Accented Header -->
+  <header class="admin-detail-head">
+    <div class="admin-detail-head-main">
+      <span class="admin-detail-icon" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="14" height="14" rx="2"/><path d="m17 10 4-2.5v9L17 14"/></svg>
+      </span>
+      <div class="admin-detail-title-wrap">
+        <div class="admin-detail-title-row">
+          <h1>团队腾讯会议</h1>
+          <span class="admin-team-pill">{{ team.name if team else '全部团队' }}</span>
+        </div>
+        <p class="admin-detail-subtitle">
+          统一管理会议记录、共享会议账号与通知状态；<a class="admin-inline-link" href="{{ url_for('module_members') }}">成员预约权限请在「团队成员」配置</a>。
+        </p>
+      </div>
+    </div>
+    <div class="admin-detail-actions">
+      <a class="btn btn-sm btn-accent" href="{{ url_for('meeting_page') }}">＋ 预约会议</a>
+      <a class="btn btn-sm btn-outline" href="{{ url_for('module_members') }}">管理成员权限</a>
+    </div>
+  </header>
+
+  {% set admin_section = 'meetings' %}{% set compact_admin_nav = current_user.is_system_admin %}{% include 'admin_section_nav.html' %}
+
+  <!-- Segmented 3-Tab Hub -->
+  <nav class="admin-seg-tabs" aria-label="团队腾讯会议子模块">
+    <a class="admin-seg-tab" href="{{ url_for('team_meetings_hub', tab='overview') }}"{% if active_tab == 'overview' %} aria-current="page"{% endif %}>
+      <span>会议总览与记录</span>
+      <span class="admin-seg-badge">{{ total_bookings_count }}</span>
+    </a>
+    <a class="admin-seg-tab" href="{{ url_for('team_meetings_hub', tab='accounts') }}"{% if active_tab == 'accounts' %} aria-current="page"{% endif %}>
+      <span>共享会议账号</span>
+      <span class="admin-seg-badge">{{ team_creds|length }}</span>
+    </a>
+    <a class="admin-seg-tab" href="{{ url_for('team_meetings_hub', tab='notifications') }}"{% if active_tab == 'notifications' %} aria-current="page"{% endif %}>
+      <span>会议通知与重试</span>
+      {% if failed_notif_count %}<span class="admin-seg-badge is-warn">{{ failed_notif_count }} 异常</span>{% endif %}
+    </a>
+  </nav>
+
+  {% if active_tab == 'overview' %}
+  <section class="section-box admin-hub-card" aria-labelledby="hub-overview-title">
+    <div class="section-heading-row admin-card-toolbar">
+      <div>
+        <h2 id="hub-overview-title">会议总览与记录</h2>
+        <p class="hint">展示最近会议场次 · 共 {{ total_bookings_count }} 场，其中待处理异常 {{ issue_bookings_count }} 场。</p>
+      </div>
+      <div class="module-actions" style="margin:0;">
+        {% if issue_bookings_count %}
+        <a class="btn btn-sm btn-outline" href="{{ url_for('meeting_overview', period='issues') }}">仅看异常 ({{ issue_bookings_count }})</a>
+        {% endif %}
+        <a class="btn btn-sm btn-outline" href="{{ url_for('meeting_overview') }}">高级筛选与导出</a>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="admin-table admin-tabular-table">
+        <thead>
+          <tr>
+            <th>会议主题</th>
+            <th>预约人</th>
+            <th>开始时间（北京时间）</th>
+            <th>会议号</th>
+            <th>状态</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for b in recent_bookings %}
+          {% set status_cls = 'is-active' if b.status == 'confirmed' else ('is-warn' if b.status in ('pending', 'creating', 'update_pending', 'updating', 'remote_unknown', 'reconciling') else 'is-inactive') %}
+          <tr>
+            <td><strong>{{ b.title }}</strong></td>
+            <td>{{ (b.user.display_name or b.user.username) if b.user else '—' }}</td>
+            <td class="admin-num-cell">{{ b.start_time|bj_time('%Y-%m-%d %H:%M') }}</td>
+            <td class="admin-num-cell">{{ b.provider_meeting_code or '尚未生成' }}</td>
+            <td>
+              <span class="status-pill {{ status_cls }}">
+                {{ {'confirmed':'已确认','pending':'等待创建','creating':'正在创建','update_pending':'同步修改中','updating':'修改中','cancelled':'已取消','cancel_pending':'取消中','cancelling':'取消中','failed':'创建失败','remote_unknown':'远端待核实','reconciling':'核实中','cancel_failed':'取消待核实','update_failed':'修改待处理'}.get(b.status, b.status) }}
+              </span>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="5" class="admin-empty-cell">当前团队暂无会议记录，点击右上角「＋ 预约会议」即可发起新会议。</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {% elif active_tab == 'accounts' %}
+  <div class="admin-split-2col--wide-left">
+    <section class="section-box admin-hub-card" aria-labelledby="hub-accounts-title">
+      <div class="section-heading-row admin-card-toolbar">
+        <div>
+          <h2 id="hub-accounts-title">共享会议账号</h2>
+          <p class="hint">本团队已绑定的共享腾讯会议账号授权状态、默认配置与启停状态。</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="admin-table" style="width:100%;min-width:0;table-layout:auto;">
+          <thead>
+            <tr>
+              <th>账号标签</th>
+              <th style="width:96px;white-space:nowrap;">授权状态</th>
+              <th style="width:84px;white-space:nowrap;">默认账号</th>
+              <th style="width:84px;white-space:nowrap;">启用状态</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for c in team_creds %}
+            {% set auth_label = {'authenticated':'已授权','unbound':'未绑定','expired':'已过期','pending':'待授权','revoked':'已撤销','error':'异常'}.get(c.auth_status, c.auth_status or '未绑定') %}
+            {% set auth_cls = 'is-active' if c.auth_status == 'authenticated' else ('is-warn' if c.auth_status in ('pending', 'unbound') else 'is-inactive') %}
+            <tr>
+              <td><strong>{{ c.account_label or ('团队会议账号 #' ~ c.id) }}</strong></td>
+              <td style="white-space:nowrap;">
+                <span class="status-pill {{ auth_cls }}">{{ auth_label }}</span>
+              </td>
+              <td style="white-space:nowrap;">
+                {% if c.is_default %}
+                <span class="perm-badge is-on">默认</span>
+                {% else %}
+                <span class="perm-badge is-off">普通</span>
+                {% endif %}
+              </td>
+              <td style="white-space:nowrap;">
+                <span class="status-pill {{ 'is-active' if c.is_enabled else 'is-inactive' }}">
+                  {{ '已启用' if c.is_enabled else '已停用' }}
+                </span>
+              </td>
+            </tr>
+            {% else %}
+            <tr>
+              <td colspan="4" class="admin-empty-cell">当前团队暂未绑定共享会议账号，可在右侧发起绑定授权。</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <aside class="section-box admin-hub-card admin-guide-card" aria-labelledby="hub-accounts-guide-title">
+      <h2 id="hub-accounts-guide-title">账号管理与授权指引</h2>
+      <p class="hint">团队成员预约腾讯会议时将自动使用已授权的团队共享会议账号，无需个人单独绑定。</p>
+      <ul class="admin-guide-list">
+        <li>当账号授权过期或需更换主账号时，点击下方按钮重新完成腾讯会议 OAuth 授权。</li>
+        <li>如需控制单个成员是否可预约或指定使用的共享账号，请在「团队成员」中配置。</li>
+      </ul>
+      <div class="admin-guide-actions">
+        {% if can_manage %}
+        <a class="btn btn-sm btn-accent" href="{{ url_for('meeting_team_account') }}">绑定 / 重新授权共享账号</a>
+        {% endif %}
+        <a class="btn btn-sm btn-outline" href="{{ url_for('module_members') }}">管理成员可用账号</a>
+      </div>
+    </aside>
+  </div>
+
+  {% else %}
+  <section class="section-box admin-hub-card" aria-labelledby="hub-notifs-title">
+    <div class="section-heading-row admin-card-toolbar">
+      <div>
+        <h2 id="hub-notifs-title">会议通知与重试</h2>
+        <p class="hint">展示最近 30 条会议通知发送状态；失败通知可进入通知中心配置或手动重试。</p>
+      </div>
+      <div class="module-actions" style="margin:0;">
+        <a class="btn btn-sm btn-outline" href="{{ url_for('admin_meeting_notifications') }}">打开通知配置与重试</a>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="admin-table">
+        <thead>
+          <tr>
+            <th>关联会议</th>
+            <th>接收人</th>
+            <th>通知类型</th>
+            <th>发送状态</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for n in recent_notifications %}
+          {% set notif_cls = 'is-active' if n.status in ('sent', 'delivered') else ('is-warn' if n.status in ('pending', 'retry', 'sending') else 'is-inactive') %}
+          <tr>
+            <td><strong>{{ n.booking.title if n.booking else ('会议 #' ~ n.booking_id) }}</strong></td>
+            <td class="admin-num-cell">{{ n.recipient_email or '—' }}</td>
+            <td>{{ n.event_type or '通知' }}</td>
+            <td>
+              <span class="status-pill {{ notif_cls }}">
+                {{ {'sent':'已发送','delivered':'已送达','pending':'待发送','retry':'重试中','failed':'发送失败','superseded':'已替换'}.get(n.status, n.status) }}
+              </span>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="4" class="admin-empty-cell">当前团队暂无会议通知记录。</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

@@ -24,15 +24,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import requests
 from sqlalchemy import and_, or_, func, case
 from sqlalchemy.exc import IntegrityError
-from shared_io import Lease, weather_get
-
-
-def _notify_secretary_lane():
-    try:
-        from pg_notify import notify_lane
-        notify_lane("secretary")
-    except Exception:
-        pass
+from shared_io import serialized,weather_get
 
 from models import (
     MeetingBooking,
@@ -212,6 +204,8 @@ def get_or_create_preference(user: User, *, commit=False):
                 preference = SecretaryPreference(user_id=user.id)
                 db.session.add(preference)
                 db.session.flush()
+                from push_policy import initialize
+                initialize(user,preference)
         except IntegrityError:
             # A QQ turn and the first web visit may create the same defaults.
             # Roll back only this insert, retaining the caller's transaction.
@@ -222,7 +216,22 @@ def get_or_create_preference(user: User, *, commit=False):
     return preference
 
 
+from functools import lru_cache
+
+@lru_cache(maxsize=1)
+def district_locations():
+    from pathlib import Path
+    rows = json.loads((Path(__file__).parent / "static/districts.json").read_text(encoding="utf8"))
+    return {" / ".join(row[:3]):tuple(row[3:5]) for row in rows}
+
+
 def _location(location: str):
+    if isinstance(location, str) and location in district_locations():
+        lat,lon = district_locations()[location]
+        if lat is not None:
+            return location,lat,lon
+        raise SecretaryError("INVALID_LOCATION","该地区暂缺区县坐标，请输入附近城市查询")
+
     location = str(location or "").strip()
     if len(location) < 2 or len(location) > 160 or any(ord(ch) < 32 for ch in location):
         raise SecretaryError("INVALID_LOCATION", "请提供城市或地区名称，例如“深圳”")
@@ -277,6 +286,8 @@ def update_preferences(user: User, body: dict, *, commit=True, default_location=
     row = get_or_create_preference(user,commit=False)
     # Concurrent QQ/web partial updates must start from the last committed row.
     db.session.refresh(row)
+    from push_policy import legacy_change
+    legacy_change(user,row,body)
     if "timezone" in body:
         zone = str(body.get("timezone") or "").strip()
         _tz(zone)
@@ -381,10 +392,7 @@ def memo_create(user: User, body: dict, *, commit=True, web_request_id=None, web
     if 'repeat' in body:configure(row,user,body,row.due_at,row.deadline_at)
     db.session.add(row); db.session.flush()
     if row.repeat_json:materialize(row,_utc_now())
-    if commit:
-        db.session.commit()
-        if row.due_at is not None:
-            _notify_secretary_lane()
+    if commit: db.session.commit()
     return {"memo": _memo_payload(row), "message": "已记下。有提醒时间会按时提醒；截止时间单独显示，不会自动作为提醒时间。"}
 
 
@@ -443,6 +451,20 @@ def memo_list(user: User, include_done=False, filters=None):
 
 
 def memo_change(user: User, body: dict, status=None, *, commit=True):
+    edit_scope = body.get("edit_scope")
+    if edit_scope is not None:
+        from secretary_repeats import scoped_change
+        return scoped_change(user, body, status, edit_scope=edit_scope, commit=commit)
+    # Replace the old 409 REPEAT_INSTANCE dead-end when editing repeat rule on a child occurrence
+    if {"repeat", "repeat_until"}.intersection(body) and body.get("memo_id") is not None:
+        try:
+            memo_id = int(body["memo_id"])
+            existing = SecretaryMemo.query.filter_by(id=memo_id, user_id=user.id).first()
+            if existing and existing.repeat_parent_id:
+                from secretary_repeats import scoped_change
+                return scoped_change(user, body, status, edit_scope="this_and_future", commit=commit)
+        except (ValueError, TypeError):
+            pass
     from secretary_tasks import change
     return change(user, body, status, commit=commit)
 
@@ -458,7 +480,7 @@ def _insert_delivery(user, binding, event, key, scheduled_at, text, *, memo=None
         binding_id=binding.id if binding else None, memo_id=memo.id if memo else None,
         status="pending" if binding else "email_pending",
         source_version=_memo_version(memo) if memo else _pref_version(pref),
-        expires_at=(memo.due_at if memo and memo.due_at else scheduled_at) + timedelta(hours=24 if memo else 4),
+        expires_at=(memo.due_at if memo and memo.due_at else scheduled_at) + timedelta(hours=24 if memo else 4) if event!='deadline' else memo.deadline_at,
         payload_json=json.dumps({"text": text, **({'weather':weather} if weather else {})}, ensure_ascii=False))
     try:
         with db.session.begin_nested():
@@ -520,21 +542,18 @@ def _daily_delivery(user, binding, event, key, scheduled_at, pref, text_factory)
 def _weather(pref):
     if os.environ.get('SECRETARY_FORECAST_RESILIENCE_ENABLED','true').lower()!='false':
         from secretary_forecast import get_forecast
-        return get_forecast(pref,now=_utc_now())
+        return get_forecast(pref,now=_utc_now(),refresh=True)
     if pref.latitude is None or pref.longitude is None:
         return None
     response = weather_get("https://api.open-meteo.com/v1/forecast", params={
         "latitude": pref.latitude, "longitude": pref.longitude,
         "daily": "temperature_2m_max,temperature_2m_min,weather_code",
-        "forecast_days": 2, "timezone": pref.timezone,
+        "forecast_days": 8, "timezone": pref.timezone,
     }, timeout=(3, 8))
     response.raise_for_status()
-    data = response.json(); daily = data.get("daily") or {}
-    dates, highs, lows, codes = daily.get("time"), daily.get("temperature_2m_max"), daily.get("temperature_2m_min"), daily.get("weather_code")
-    if not all(isinstance(x, list) and len(x) >= 2 for x in (dates, highs, lows, codes)):
-        raise ValueError("weather shape")
-    return {"date": dates[0], "high": highs[0], "low": lows[0], "code": codes[0],
-            "tomorrow": {"date": dates[1], "high": highs[1], "low": lows[1], "code": codes[1]}}
+    from secretary_forecast import extended
+    today = _utc_now().replace(tzinfo=timezone.utc).astimezone(_tz(pref.timezone)).date()
+    return {**extended(response.json(), today),'fetched_at':_utc_now().replace(tzinfo=timezone.utc).timestamp()}
 
 
 def _weather_label(code):
@@ -586,11 +605,16 @@ def _schedule_for_user(user, pref, now):
     local = now.replace(tzinfo=timezone.utc).astimezone(tz)
     bindings = _bindings(user) if pref.qq_enabled else []
     if not bindings and pref.email_enabled:
-        from meeting_notifications import _recipient
+        from reminder_channel import recipient as _recipient
         if _recipient(user): bindings = [None]
     if not bindings: return 0
-    count = 0
-    outbox = SecretaryDelivery.query.filter(SecretaryDelivery.memo_id == SecretaryMemo.id,
+    from push_policy import profile, read, daily_at
+    from push_jobs import schedule
+    person=read(f'user:{user.id}')
+    values=profile(user,pref)[0]
+    values.update(morning_time=pref.morning_time,evening_time=pref.evening_time)
+    count=schedule(user,pref,bindings,now,local,values,person)
+    outbox = SecretaryDelivery.query.filter(SecretaryDelivery.event=='memo_reminder',SecretaryDelivery.memo_id == SecretaryMemo.id,
         SecretaryDelivery.user_id == user.id, SecretaryDelivery.source_version == SecretaryMemo.reminder_version)
     missing_target = or_(*(~outbox.filter_by(binding_id=binding.id if binding else None).exists()
                           for binding in bindings))
@@ -600,52 +624,62 @@ def _schedule_for_user(user, pref, now):
         SecretaryMemo.reminder_suppressed.is_(False), SecretaryMemo.due_at.isnot(None), SecretaryMemo.due_at <= now,
         SecretaryMemo.due_at > now-timedelta(hours=24)).order_by(
             missing_target.desc(), SecretaryMemo.due_at, SecretaryMemo.id).limit(20).all()
-    for memo in due_memos:
+    for memo in due_memos if values['memo_enabled'] else []:
+        choice=person.get('slots',{}).get(f'memo_reminder#{memo.id}#{_memo_version(memo)}')
+        if choice=='skip' or choice=='later' and now<memo.due_at+timedelta(minutes=30):continue
         text = f"备忘提醒\n{memo.text}"
         for binding in bindings:
             key = f"memo:{memo.id}:{binding.id if binding else 'email'}:{_memo_version(memo)}"
             from secretary_channels import predecessor,retarget_unattempted_email
-            previous = predecessor(SecretaryDelivery.query.filter_by(memo_id=memo.id, user_id=user.id,
+            previous = predecessor(SecretaryDelivery.query.filter_by(event='memo_reminder',memo_id=memo.id, user_id=user.id,
                 source_version=_memo_version(memo)).order_by(SecretaryDelivery.id).with_for_update().all(),binding)
             if previous:retarget_unattempted_email(previous,binding,pref)
             if not previous and not _delivery_exists(key):
                 count += _insert_delivery(user, binding, "memo_reminder", key, now, text, memo=memo)
-    morning_at = datetime.combine(local.date(), datetime.strptime(pref.morning_time, "%H:%M").time(), tz)
-    if pref.morning_enabled and morning_at <= local < morning_at+timedelta(hours=4):
+    morning_at = daily_at(local.date(),'morning_brief',values,person,tz)
+    if pref.morning_enabled and morning_at and morning_at <= local < morning_at+timedelta(hours=4):
         key = f"morning:{user.id}:{local.date().isoformat()}"
+        def morning_text():
+            text=f"早上好，{user.display_name or user.username}。\n"+_agenda(user,local.date(),tz)
+            if values['weather_am'] and pref.location_name:
+                try:
+                    live=current_weather(user)['message'].splitlines()[0]
+                    return dict(text=text,weather={'morning':live})
+                except SecretaryError:
+                    pass
+            return text
         for binding in bindings:
             count += _daily_delivery(user,binding,'morning_brief',key+f":{binding.id if binding else 'email'}",
                 morning_at.astimezone(timezone.utc).replace(tzinfo=None),pref,
-                lambda:f"早上好，{user.display_name or user.username}。\n"+_agenda(user,local.date(),tz))
-    evening_at = datetime.combine(local.date(), datetime.strptime(pref.evening_time, "%H:%M").time(), tz)
-    if pref.evening_enabled and evening_at <= local < evening_at+timedelta(hours=4) and pref.location_name:
+                morning_text)
+    evening_at = daily_at(local.date(),'weather_brief',values,person,tz)
+    if pref.evening_enabled and evening_at and evening_at <= local < evening_at+timedelta(hours=4) and pref.location_name:
         key = f"weather:{user.id}:{local.date().isoformat()}"
         def weather_text():
             from secretary_forecast import ForecastUnavailable
             try:
                 weather = _weather(pref)
-                tomorrow = weather['tomorrow']
-                text = f"晚间天气｜{pref.location_name}"
-                if 'night_temperature' in weather:
-                    for title, day in [('今天',weather), ('明天',tomorrow)]:
-                        text += f"\n{title}：白天{day['day_temperature']}℃，{day['day_description']}；夜间{day['night_temperature']}℃，{day['night_description']}"
-                    low_name, label = 'night_temperature', '夜间气温'
-                    reported = datetime.fromtimestamp(weather['reported_at'],timezone.utc).astimezone(tz)
-                    text += f"\n来源：{weather['source']}｜发布：{reported:%m-%d %H:%M}"
-                else:
-                    for title, day in [('今天',weather), ('明天',tomorrow)]:
-                        text += f"\n{title}：{day['low']}~{day['high']}℃，{_weather_label(day['code'])}"
-                    low_name, label = 'low', '最低温'
-                if tomorrow[low_name] <= weather[low_name] - float(pref.temperature_drop_threshold):
-                    text += f"\n提醒：明天{label}将明显下降，约 {tomorrow[low_name]}℃，注意添衣。"
-                meta={'state':weather.get('cache_state','fresh'),'forecast_date':weather['date']}
-                if type(weather.get('fetched_at')) in (int,float):
-                    meta['fetched_at']=weather['fetched_at']
-                    fetched=datetime.fromtimestamp(weather['fetched_at'],timezone.utc).astimezone(tz)
-                    text+=f"\n{'缓存天气' if meta['state']=='cached' else '天气预报'}｜获取：{fetched:%m-%d %H:%M}｜适用：{weather['date']}"
+                from secretary_outlook import build
+                from secretary_weather_render import plain
+                from flask import current_app
+                meeting = False
+                if current_app.config.get('SECRETARY_AGENDA_ENABLED',True):
+                    from secretary_agenda import agenda
+                    meeting = any(e['kind']=='meeting' for e in agenda(user,'tomorrow',now=now)['events'])
+                report = build(weather,pref,local.date(),meeting)
+                from secretary_weather_updates import official
+                report['official'] = official(pref,local)
+                if values['report']=='精简':
+                    report.update(slots=[],notes=[],advice=report['advice'][:2])
+                if values['agenda_enabled']:
+                    from push_jobs import summary
+                    report['advice'].insert(0,summary(user,pref,'weather_brief',local.date()))
+                text = plain(report)
+                meta = dict(state=weather.get('cache_state','fresh'),forecast_date=local.date().isoformat(),
+                            fetched_at=weather.get('fetched_at'),report=report)
             except ForecastUnavailable as exc:
                 if not exc.final:raise
-                text=f"晚间天气｜{pref.location_name}\n今日天气暂时无法获取，未生成预报。"
+                text=f"晚间天气｜{pref.location_name}\n天气更新失败，暂无有效缓存，未生成预报。"
                 meta={'state':'unavailable','error_code':exc.code,'forecast_date':local.date().isoformat()}
             except Exception:
                 text = f"晚间天气｜{pref.location_name}\n天气服务暂时不可用，稍后可再问我。"
@@ -660,6 +694,8 @@ def _schedule_for_user(user, pref, now):
                 # A bounded transport cooldown is persisted separately. Leave
                 # today's outbox key unused until data or final failure exists.
                 continue
+        from secretary_weather_updates import follow_up
+        count += follow_up(user,pref,now,local,evening_at,bindings,key)
     return count
 
 
@@ -670,10 +706,12 @@ def schedule_daily(now=None, *, progress_lane='secretary'):
     # Accounts without an active QQ binding have no delivery target. Their
     # default settings already exist (migration/first use); don't do two extra
     # queries per account every thirty seconds just to rediscover that fact.
-    from models import MeetingPreference
+    from models import MeetingPreference, NoticeAddress, EmailConfig
     users = User.query.filter(User.is_active_flag.is_(True), or_(
         QQUserBinding.query.filter(QQUserBinding.user_id == User.id,
             QQUserBinding.status == 'active').exists(),
+        EmailConfig.query.filter(EmailConfig.owner_scope=="personal", EmailConfig.owner_user_id==User.id, EmailConfig.health_status=="ok").exists(),
+        NoticeAddress.query.filter(NoticeAddress.user_id == User.id, NoticeAddress.team_id == User.team_id, NoticeAddress.email_enabled.is_(True)).exists(),
         MeetingPreference.query.filter(MeetingPreference.user_id == User.id,
             MeetingPreference.email_enabled.is_(True), MeetingPreference.email.isnot(None)).exists()))
     # Materialize active target user IDs before committing per user: PostgreSQL
@@ -690,8 +728,6 @@ def schedule_daily(now=None, *, progress_lane='secretary'):
         from worker_health import progress
         progress(progress_lane)
     db.session.commit()
-    if count > 0:
-        _notify_secretary_lane()
     return count
 
 
@@ -727,7 +763,18 @@ def _invalid(row, now):
         pref = db.session.get(SecretaryPreference, row.user_id, populate_existing=True)
         if not pref or _pref_version(pref) != row.source_version or not getattr(pref, "morning_enabled" if row.event == "morning_brief" else "evening_enabled"):
             return "PREFERENCES_CHANGED"
-    elif row.event != 'self_test': return "INVALID_EVENT"
+        if row.event == 'weather_brief':
+            meta = json.loads(row.payload_json).get('weather',{})
+            local = now.replace(tzinfo=timezone.utc).astimezone(_tz(pref.timezone))
+            if meta.get('forecast_date') and meta['forecast_date'] != local.date().isoformat():
+                return 'DELIVERY_EXPIRED'
+            if meta.get('fetched_at') and local.timestamp()-meta['fetched_at']>21600:
+                return 'DELIVERY_EXPIRED'
+    elif row.event not in {'self_test','weekly','monthly','overdue','deadline'}: return "INVALID_EVENT"
+    if row.event!='self_test':
+        from push_jobs import gate
+        reason=gate(row,db.session.get(SecretaryPreference,row.user_id),now)
+        if reason:return reason
     return None
 
 
@@ -755,6 +802,13 @@ def migrate_legacy_deliveries():
 
 
 def _text(row):
+    from push_jobs import decorate, text_for
+    from push_policy import CUSTOM
+    text=text_for(row) if row.event in CUSTOM else _original_text(row)
+    return decorate(row,text)
+
+
+def _original_text(row):
     # A queued morning snapshot must not retain a subsequently deleted memo.
     if row.event == "morning_brief":
         user = db.session.get(User, row.user_id)
@@ -766,26 +820,32 @@ def _text(row):
 
 
 def _send(row, sender):
-    from qq_notifications import default_sender
+    from qq_notifications import _openclaw_send
     target = type("SecretaryTarget", (), {"account_id": row.account_id, "target_openid": row.target_openid,
         "idempotency_key": row.delivery_key, "expires_at": min(row.expires_at, _utc_now() + timedelta(seconds=30))})()
-    active_sender = sender or default_sender()
-    return active_sender(target, _text(row))
+    return sender(target, _text(row)) if sender else _openclaw_send(target, _text(row))
 
 
 def _send_email(row, sender=None):
     import os, smtplib, ssl
     from email.message import EmailMessage
-    from meeting_notifications import _recipient, smtp_config
+    from reminder_channel import recipient as _recipient
+    from meeting_notifications import smtp_config
     user = db.session.get(User, row.user_id)
     address = _recipient(user)
     if not address: return False
     message = EmailMessage()
     cfg = smtp_config()
-    message["Subject"] = {"memo_reminder": "备忘提醒", "morning_brief": "今日安排", "weather_brief": "晚间天气", "self_test": "小奥同学通知测试"}[row.event]
+    if row.event == "weather_brief":
+        from secretary_weather_render import compose
+        compose(message,json.loads(row.payload_json))
+    else:
+        from push_policy import NAMES
+        message["Subject"] = NAMES[row.event]
     message["From"], message["To"] = cfg["username"], address
     message["Message-ID"] = f"<secretary-{row.delivery_key}@notification.local>"
-    message.set_content(_text(row)+( "\n\nQQ 消息未获成功回执，已切换邮件通知。" if row.target_openid else "\n\n已按个人秘书设置通过邮件通知。"))
+    if row.event != "weather_brief":
+        message.set_content(_text(row)+( "\n\nQQ 消息未获成功回执，已切换邮件通知。" if row.target_openid else "\n\n已按个人秘书设置通过邮件通知。"))
     if sender: return sender(message) is True
     if not cfg["username"] or not cfg["password"]: return False
     # SMTP has no exactly-once receipt query. An exception after DATA is held unknown.
@@ -794,42 +854,10 @@ def _send_email(row, sender=None):
         return not smtp.send_message(message)
 
 
-_SECRETARY_ROUTE_TITLES = {
-    "memo_reminder": "备忘提醒",
-    "morning_brief": "今日日程早报",
-    "weather_brief": "晚间天气提醒",
-    "self_test": "小奥同学通知测试",
-}
-
-
-def _route_secretary_notification(user_id, event, delivery_key, payload_json, *, qq_sent=False, qq_failed=False):
-    if not user_id or not delivery_key:
-        return
-    try:
-        import notification_router
-        data = json.loads(payload_json) if payload_json else {}
-        body = str(data.get("text") or "").strip()
-        title = _SECRETARY_ROUTE_TITLES.get(event, "小奥同学提醒")
-        notification_router.route_notification(
-            user_id,
-            event=event,
-            title=title,
-            body=body or title,
-            delivery_key=f"secretary:{delivery_key}",
-            url="/assistant",
-            qq_sent=qq_sent,
-            qq_failed=qq_failed,
-            commit=True,
-        )
-    except Exception:
-        pass
-
-
 def recover_stale(now=None, lease_seconds=120):
     now = now or _utc_now()
     rows = SecretaryDelivery.query.filter(SecretaryDelivery.status.in_(["sending", "email_sending"]),
         or_(SecretaryDelivery.claimed_at < now-timedelta(seconds=lease_seconds), SecretaryDelivery.claimed_at.is_(None))).with_for_update(skip_locked=True).all()
-    unknown_routes = []
     for row in rows:
         invalid = _invalid(row, now)
         if invalid: row.status, row.error_code = "superseded", invalid
@@ -839,127 +867,103 @@ def recover_stale(now=None, lease_seconds=120):
         else:
             row.status = "email_unknown" if row.status == "email_sending" else "email_pending"
             row.error_code = "DELIVERY_UNKNOWN"
-            unknown_routes.append((row.user_id, row.event, row.delivery_key, row.payload_json))
         row.scheduled_at = now
         row.claim_token = None
     db.session.commit()
-    for uid, ev, dkey, pjson in unknown_routes:
-        _route_secretary_notification(uid, ev, dkey, pjson, qq_sent=False, qq_failed=True)
     return len(rows)
 
 
+@serialized('notification',busy_result=0)
 def send_due(limit=5, sender=None, email_sender=None, now=None):
     from runtime_controls import notifications_paused
     if notifications_paused(): return 0
     now = now or _utc_now(); sent = 0
-    from secretary_preferences import reconsider_deferred, deferred_condition
+    from secretary_preferences import reconsider_deferred
+    reconsider_deferred(SecretaryDelivery,now)
+    recover_stale(now)
+    deadline = time.monotonic()+20
     statuses = ["pending", "retry", "email_pending", "email_retry"]
-    blocked = SecretaryPreference.query.filter(SecretaryPreference.user_id == SecretaryDelivery.user_id,
-        or_(SecretaryPreference.enabled.is_(False),
-            SecretaryPreference.qq_enabled.is_(False) & SecretaryPreference.email_enabled.is_(False),
-            SecretaryDelivery.status.in_(['email_pending','email_retry']) & SecretaryPreference.email_enabled.is_(False))).exists()
-    has_due = and_(~blocked, SecretaryDelivery.status.in_(statuses), SecretaryDelivery.scheduled_at <= now)
-    has_stale = and_(
-        SecretaryDelivery.status.in_(["sending", "email_sending"]),
-        or_(SecretaryDelivery.claimed_at < now - timedelta(seconds=120), SecretaryDelivery.claimed_at.is_(None)),
-    )
-    if not db.session.query(SecretaryDelivery.id).filter(
-        or_(has_due, has_stale, deferred_condition(SecretaryDelivery))
-    ).first():
-        db.session.rollback()
-        return 0
-    with Lease('notification') as lease:
-        if not lease.acquired:
-            return 0
-        reconsider_deferred(SecretaryDelivery,now)
-        recover_stale(now)
-        deadline = time.monotonic()+20
-        for _ in range(limit):
-            if time.monotonic() >= deadline: break
-            row = SecretaryDelivery.query.filter(~blocked, SecretaryDelivery.status.in_(statuses),
-                SecretaryDelivery.scheduled_at <= now).order_by(SecretaryDelivery.scheduled_at, SecretaryDelivery.id).with_for_update(skip_locked=True).first()
-            if not row: db.session.rollback(); break
-            invalid = _invalid(row, now)
-            if invalid:
-                row.status, row.error_code = "superseded", invalid
-                db.session.commit(); continue
-            pref = get_or_create_preference(row.user)
-            from secretary_preferences import delivery_after
-            postponed=delivery_after(pref,now,row.event)
-            if postponed>now:
-                row.scheduled_at=postponed;row.error_code='PREFERENCE_DEFERRED';row.claimed_at=now
-                db.session.commit();continue
-            mail = row.status.startswith("email_") or not pref.qq_enabled
-            token = str(uuid.uuid4()); row.status = "email_sending" if mail else "sending"
-            row.claim_token, row.claimed_at, row.invocation_started_at = token, now, None
-            row_id = row.id
-            if mail: row.email_attempts += 1
-            else: row.attempts += 1
-            db.session.commit()
-            # Second validity gate after the durable claim, immediately before invocation.
-            row = SecretaryDelivery.query.filter_by(id=row_id, claim_token=token).with_for_update().first()
-            if not row: db.session.rollback(); continue
-            invalid = _invalid(row, _utc_now())
-            if invalid:
-                row.status, row.error_code, row.claim_token = "superseded", invalid, None
-                db.session.commit(); continue
+    for _ in range(limit):
+        if time.monotonic() >= deadline: break
+        blocked = SecretaryPreference.query.filter(SecretaryPreference.user_id == SecretaryDelivery.user_id,
+            or_(SecretaryPreference.enabled.is_(False),
+                SecretaryPreference.qq_enabled.is_(False) & SecretaryPreference.email_enabled.is_(False),
+                SecretaryDelivery.status.in_(['email_pending','email_retry']) & SecretaryPreference.email_enabled.is_(False))).exists()
+        row = SecretaryDelivery.query.filter(~blocked, SecretaryDelivery.status.in_(statuses),
+            SecretaryDelivery.scheduled_at <= now).order_by(SecretaryDelivery.scheduled_at, SecretaryDelivery.id).with_for_update(skip_locked=True).first()
+        if not row: db.session.rollback(); break
+        invalid = _invalid(row, now)
+        if invalid:
+            row.status, row.error_code = "superseded", invalid
+            db.session.commit(); continue
+        pref = get_or_create_preference(row.user)
+        from secretary_preferences import delivery_after
+        postponed=delivery_after(pref,now,row.event)
+        if postponed>now:
+            row.scheduled_at=postponed;row.error_code='PREFERENCE_DEFERRED';row.claimed_at=now
+            db.session.commit();continue
+        mail = row.status.startswith("email_") or not pref.qq_enabled
+        token = str(uuid.uuid4()); row.status = "email_sending" if mail else "sending"
+        row.claim_token, row.claimed_at, row.invocation_started_at = token, now, None
+        row_id = row.id
+        if mail: row.email_attempts += 1
+        else: row.attempts += 1
+        db.session.commit()
+        # Second validity gate after the durable claim, immediately before invocation.
+        row = SecretaryDelivery.query.filter_by(id=row_id, claim_token=token).with_for_update().first()
+        if not row: db.session.rollback(); continue
+        invalid = _invalid(row, _utc_now())
+        if invalid:
+            row.status, row.error_code, row.claim_token = "superseded", invalid, None
+            db.session.commit(); continue
+        pref = db.session.get(SecretaryPreference, row.user_id, populate_existing=True)
+        if notifications_paused() or (pref and (not pref.enabled or not (pref.email_enabled if mail else pref.qq_enabled))):
+            row.status, row.claim_token, row.scheduled_at = ('email_pending' if mail else 'pending'), None, _utc_now()+timedelta(seconds=30)
+            db.session.commit(); continue
+        # Reserve spacing while locking only this user's preferences, then
+        # commit the invocation marker before any external transport.
+        pref=SecretaryPreference.query.filter_by(user_id=row.user_id).populate_existing().with_for_update().first()
+        gate_now=_utc_now();postponed=delivery_after(pref,gate_now,row.event,reserve=True)
+        if postponed>gate_now:
+            row.status='email_pending' if mail else 'pending';row.claim_token=None;row.scheduled_at=postponed
+            row.error_code='PREFERENCE_DEFERRED'
+            row.claimed_at=gate_now
+            if mail:row.email_attempts=max(0,row.email_attempts-1)
+            else:row.attempts=max(0,row.attempts-1)
+            db.session.commit();continue
+        from secretary_channels import email_already_invoked
+        if mail and email_already_invoked(row):
+            row.status='superseded';row.error_code='CHANNEL_ALREADY_ATTEMPTED';row.claim_token=None
+            row.email_attempts=max(0,row.email_attempts-1)
+            db.session.commit();continue
+        row.invocation_started_at = _utc_now(); db.session.commit()
+        try:
+            result = _send_email(row, email_sender) if mail else _send(row, sender)
+        except Exception:
+            from qq_notifications import DeliveryResult
+            result = None if mail else DeliveryResult(unknown=True, error_code="SECRETARY_DELIVERY_UNKNOWN")
+        row = SecretaryDelivery.query.filter_by(id=row_id, claim_token=token,
+            status="email_sending" if mail else "sending").with_for_update().first()
+        if not row: db.session.rollback(); continue
+        if mail:
+            row.status = "email_sent" if result is True else "email_unknown" if result is None else "failed"
+            row.error_code = None if result is True else "SECRETARY_EMAIL_UNKNOWN" if result is None else "SECRETARY_EMAIL_FAILED"
+            if result is True: row.sent_at = _utc_now(); sent += 1
+        elif result and getattr(result, "accepted", False) and getattr(result, "message_id", None):
+            row.status, row.sent_at, row.provider_message_id, row.error_code = "sent", _utc_now(), result.message_id, None
+            from push_jobs import mirror_email
+            mirror_email(row)
+            sent += 1
+        else:
+            row.error_code = getattr(result, "error_code", None) or "SECRETARY_QQ_SEND_FAILED"
+            # Unknown QQ acceptance must never trigger another QQ send.
             pref = db.session.get(SecretaryPreference, row.user_id, populate_existing=True)
-            if notifications_paused() or (pref and (not pref.enabled or not (pref.email_enabled if mail else pref.qq_enabled))):
-                row.status, row.claim_token, row.scheduled_at = ('email_pending' if mail else 'pending'), None, _utc_now()+timedelta(seconds=30)
-                db.session.commit(); continue
-            # Reserve spacing while locking only this user's preferences, then
-            # commit the invocation marker before any external transport.
-            pref=SecretaryPreference.query.filter_by(user_id=row.user_id).populate_existing().with_for_update().first()
-            gate_now=_utc_now();postponed=delivery_after(pref,gate_now,row.event,reserve=True)
-            if postponed>gate_now:
-                row.status='email_pending' if mail else 'pending';row.claim_token=None;row.scheduled_at=postponed
-                row.error_code='PREFERENCE_DEFERRED'
-                row.claimed_at=gate_now
-                if mail:row.email_attempts=max(0,row.email_attempts-1)
-                else:row.attempts=max(0,row.attempts-1)
-                db.session.commit();continue
-            from secretary_channels import email_already_invoked
-            if mail and email_already_invoked(row):
-                row.status='superseded';row.error_code='CHANNEL_ALREADY_ATTEMPTED';row.claim_token=None
-                row.email_attempts=max(0,row.email_attempts-1)
-                db.session.commit();continue
-            row.invocation_started_at = _utc_now(); db.session.commit()
-            try:
-                result = _send_email(row, email_sender) if mail else _send(row, sender)
-            except Exception:
-                from qq_notifications import DeliveryResult
-                result = None if mail else DeliveryResult(unknown=True, error_code="SECRETARY_DELIVERY_UNKNOWN")
-            row = SecretaryDelivery.query.filter_by(id=row_id, claim_token=token,
-                status="email_sending" if mail else "sending").with_for_update().first()
-            if not row: db.session.rollback(); continue
-            if mail:
-                row.status = "email_sent" if result is True else "email_unknown" if result is None else "failed"
-                row.error_code = None if result is True else "SECRETARY_EMAIL_UNKNOWN" if result is None else "SECRETARY_EMAIL_FAILED"
-                if result is True: row.sent_at = _utc_now(); sent += 1
-            elif result and getattr(result, "accepted", False) and getattr(result, "message_id", None):
-                row.status, row.sent_at, row.provider_message_id, row.error_code = "sent", _utc_now(), result.message_id, None
-                sent += 1
-            else:
-                row.error_code = getattr(result, "error_code", None) or "SECRETARY_QQ_SEND_FAILED"
-                # Unknown QQ acceptance must never trigger another QQ send.
-                pref = db.session.get(SecretaryPreference, row.user_id, populate_existing=True)
-                row.status = "retry" if result and not result.unknown and result.retryable and row.attempts < 3 else ("email_pending" if not pref or pref.email_enabled else "failed")
-                row.scheduled_at = _utc_now()+timedelta(seconds=min(300, 15*row.attempts) if row.status == "retry" else 1)
-            route_snapshot = (row.user_id, row.event, row.delivery_key, row.payload_json, row.status, bool(row.target_openid))
-            row.claim_token = None; db.session.commit()
-            if route_snapshot[4] != "retry":
-                r_uid, r_event, r_dkey, r_pjson, r_status, r_had_openid = route_snapshot
-                _route_secretary_notification(
-                    r_uid,
-                    r_event,
-                    r_dkey,
-                    r_pjson,
-                    qq_sent=(not mail) and (r_status == "sent"),
-                    qq_failed=((not mail) and (r_status != "sent")) or (mail and r_had_openid),
-                )
-            from worker_health import progress
-            progress('secretary')
-        return sent
+            row.status = "retry" if result and not result.unknown and result.retryable and row.attempts < 3 else ("email_pending" if not pref or pref.email_enabled else "failed")
+            row.scheduled_at = _utc_now()+timedelta(seconds=min(300, 15*2**(row.attempts-1)) if row.status == "retry" else 1)
+        row.claim_token = None; db.session.commit()
+        from worker_health import progress
+        progress('secretary')
+    return sent
 
 
 def run_once():

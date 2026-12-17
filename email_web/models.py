@@ -203,6 +203,22 @@ class QuotaResetOverride(db.Model):
     updated_by = db.relationship("User", foreign_keys=[updated_by_id])
 
 
+class PushRule(db.Model):
+    __tablename__ = 'push_center_rules'
+    scope = db.Column(db.String(80), primary_key=True)
+    value = db.Column(db.Text, nullable=False)
+
+
+class PushRevision(db.Model):
+    __tablename__ = 'push_center_revisions'
+    id = db.Column(db.Integer, primary_key=True)
+    actor = db.Column(db.Integer, nullable=False)
+    created = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    label = db.Column(db.String(160), nullable=False)
+    before_json = db.Column(db.Text, nullable=False)
+    after_json = db.Column(db.Text, nullable=False)
+
+
 class SecretaryDelivery(db.Model):
     __tablename__ = "secretary_deliveries"
     id = db.Column(db.Integer, primary_key=True)
@@ -261,6 +277,7 @@ class MeetingAuthAccess(db.Model):
 
 class MeetingBooking(db.Model):
     __tablename__ = "meeting_bookings"
+    archived_at = db.Column(db.DateTime, nullable=True)
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False, index=True)
     request_id = db.Column(db.String(64), nullable=False, unique=True, index=True)
@@ -337,6 +354,47 @@ class MeetingRecipient(db.Model):
     user = db.relationship("User")
     __table_args__ = (db.Index("ix_meeting_recipient_user", "user_id"),)
 
+
+class NoticeDefaults(db.Model):
+    __tablename__ = "meeting_notice_defaults"
+    team_id = db.Column(db.Integer, db.ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True)
+    minutes = db.Column(db.Integer, nullable=False)
+    channels = db.Column(db.JSON, nullable=False)
+
+
+class NoticeAddress(db.Model):
+    __tablename__ = "meeting_notice_addresses"
+    team_id = db.Column(db.Integer, db.ForeignKey("teams.id", ondelete="CASCADE"), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    email = db.Column(db.String(255), nullable=False)
+    email_enabled = db.Column(db.Boolean, nullable=False, default=True)
+
+
+class NoticePlan(db.Model):
+    __tablename__ = "meeting_notice_plans"
+    booking_id = db.Column(db.Integer, db.ForeignKey("meeting_bookings.id", ondelete="CASCADE"), primary_key=True)
+    team_id = db.Column(db.Integer, nullable=False, index=True)
+    settings = db.Column(db.JSON, nullable=False)
+    snapshot = db.Column(db.JSON)
+    sequence = db.Column(db.Integer, nullable=False, default=0)
+
+
+class NoticeJob(db.Model):
+    __tablename__ = "meeting_notice_jobs"
+    id = db.Column(db.Integer, primary_key=True)
+    team_id = db.Column(db.Integer, nullable=False, index=True)
+    booking_id = db.Column(db.Integer, db.ForeignKey("meeting_bookings.id", ondelete="CASCADE"), index=True)
+    user_id = db.Column(db.Integer, nullable=False)
+    channel = db.Column(db.String(8), nullable=False)
+    event = db.Column(db.String(16), nullable=False)
+    sequence = db.Column(db.Integer, nullable=False)
+    key = db.Column(db.String(96), nullable=False, unique=True)
+    state = db.Column(db.String(16), nullable=False, default="pending")
+    reason = db.Column(db.String(100), default="")
+    attempts = db.Column(db.Integer, default=0, nullable=False)
+    due = db.Column(db.DateTime, nullable=False)
+    created = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    __table_args__ = (db.Index("ix_notice_due", "state", "due"),)
 
 class MeetingPreference(db.Model):
     __tablename__ = "meeting_preferences"
@@ -2287,6 +2345,7 @@ def ensure_schema_migrations():
             "email_attempts": "INTEGER NOT NULL DEFAULT 0",
         },
         "meeting_bookings": {
+            "archived_at": "TIMESTAMP NULL",
             "claim_token": "VARCHAR(36) NULL", "invocation_started_at": "TIMESTAMP NULL",
             "cancel_requested": "BOOLEAN NOT NULL DEFAULT FALSE", "remote_subject": "VARCHAR(240) NULL",
             "series_id": "INTEGER NULL", "kind": "VARCHAR(20) NOT NULL DEFAULT 'scheduled'",

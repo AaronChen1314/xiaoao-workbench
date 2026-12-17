@@ -4,6 +4,10 @@ import os
 import secrets
 import time
 import unittest
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from email.utils import format_datetime
@@ -21,6 +25,51 @@ with patch.dict(os.environ, {
 
 
 class QQMemberInvitationTest(unittest.TestCase):
+    def test_portable_scope_and_private_reminders(self):
+        with app.app_context():
+            admin = models.User.query.filter_by(role="system_admin").one()
+            member = models.User(username="reminder-member", role="user")
+            member.set_password(secrets.token_urlsafe(20))
+            models.db.session.add(member)
+            models.db.session.commit()
+            identities = admin.get_id(), member.get_id()
+            member_id = member.id
+        with patch.dict(app.config, TESTING=True, XIAOAO_WINDOWS_LOCAL=True, WTF_CSRF_ENABLED=False):
+            for index, identity in enumerate(identities):
+                client = app.test_client()
+                with client.session_transaction() as session:
+                    session["_user_id"] = identity
+                    session["_fresh"] = True
+                for path in ("/", "/account", "/secretary", "/api/secretary/workbench",
+                             "/api/secretary/center", "/api/secretary/reminders"):
+                    response = client.get(path)
+                    self.assertEqual(response.status_code, 200, path)
+                    self.assertNotIn("AI 情报", response.get_data(as_text=True))
+                for path in ("/admin/workspace", "/admin/members", "/admin/team/meetings",
+                             "/admin/meeting-overview", "/admin/meeting-notifications",
+                             "/admin/sections/mail/settings", f"/api/members/{member_id}/panel", f"/admin/members/{member_id}/panel",
+                             "/admin/modules/mail", "/admin/modules/meetings"):
+                    self.assertEqual(client.get(path).status_code, 403 if index else 200, path)
+                for path in ("/ai-hub", "/admin/push-center", "/admin/ai-gateway",
+                             "/admin/sections/operations/backup", "/admin/meeting-bindings"):
+                    self.assertEqual(client.get(path).status_code, 404, path)
+                endpoint = "/api/account/notification-email"
+                email = f"tester{index}@example.org"
+                self.assertEqual(client.post(endpoint, json={"email": email}).status_code, 200)
+                self.assertIn(email, client.get(endpoint).get_data(as_text=True))
+                self.assertEqual(client.post(endpoint, json={"user_id": 99999, "email": email}).status_code, 403)
+                if index:
+                    self.assertNotIn("tester0@example.org", client.get(endpoint).get_data(as_text=True))
+                    self.assertNotIn("private-memo", client.get("/api/secretary/center").get_data(as_text=True))
+                    continue
+                data = {"text": "private-memo", "request_id": secrets.token_hex(16)}
+                url = "/api/secretary/memos"
+                created = client.post(url, json=data)
+                self.assertEqual(created.status_code, 201, created.json)
+                memo_id = created.json["memo"]["id"]
+                self.assertEqual(client.post(url, json=data).json["memo"]["id"], memo_id)
+                self.assertEqual(client.post(f"{url}/{memo_id}", json={"status": "done"}).status_code, 200)
+
     def test_portable_assistant_provider_uses_existing_chat_transport(self):
         with app.app_context():
             admin = models.User.query.filter_by(role="system_admin").one()

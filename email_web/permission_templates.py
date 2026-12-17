@@ -12,7 +12,7 @@ from sqlalchemy.orm import selectinload
 TEMPLATES = {
     "meeting": "仅会议",
     "mail_meeting": "邮件与会议",
-    "research": "科研工具",
+    "research": "关闭邮件与会议",
 }
 
 

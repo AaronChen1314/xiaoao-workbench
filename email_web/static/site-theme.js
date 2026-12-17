@@ -72,64 +72,13 @@
       if(root.classList.contains('dark')!==(current==='dark') || root.dataset.theme!==current || root.dataset.siteTheme!==current)paint(current);
     }).observe(root,{attributes:true,attributeFilter:['class','data-theme','data-site-theme']});
   }
-  function injectPortalQuickBar() {
-    if (typeof location === 'undefined' || typeof location.pathname !== 'string') return;
-    if (!location.pathname.startsWith('/apps/') || location.pathname.startsWith('/apps/file-receiver/')) return;
-    if (window.self !== undefined && window.self !== window.top) return;
-    if (document.querySelector('[data-portal-quick-bar]')) return;
-    const nav = document.createElement('nav');
-    nav.className = 'portal-quick-bar';
-    nav.dataset.portalQuickBar = 'true';
-    nav.setAttribute('aria-label', '科研工具快捷切换');
-    const brand = document.createElement('a');
-    brand.href = '/';
-    brand.className = 'portal-quick-brand';
-    brand.textContent = '奥 小奥工作台';
-    nav.appendChild(brand);
-    const links = [
-      ['/dashboard', '邮件'],
-      ['/meeting', '会议'],
-      ['/ai-hub', 'AI 情报'],
-      ['/apps/formula/', '公式'],
-      ['/apps/nk/', '折射率'],
-      ['/apps/perovskite-db/', '叠层文献库'],
-      ['/apps/research-toolkit/', '论文工作台'],
-      ['/apps/spectral/', '光谱'],
-      ['/apps/drawing3d/molecule/', '三维分子'],
-      ['/apps/optics/', '光学'],
-      ['/apps/jv/', 'JV'],
-      ['/apps/solar/', '太阳光谱'],
-      ['/apps/hadamard/', 'Hadamard'],
-    ];
-    for (const [href, label] of links) {
-      const a = document.createElement('a');
-      a.href = href;
-      a.textContent = label;
-      if (href.startsWith('/apps/') && location.pathname.startsWith(href)) a.setAttribute('aria-current', 'page');
-      nav.appendChild(a);
-    }
-    if (typeof document.body?.prepend === 'function') document.body.prepend(nav);
-    else document.body?.insertBefore?.(nav, document.body.firstChild || null);
-  }
   function recordRecentTool() {
     if (typeof location === 'undefined' || typeof location.pathname !== 'string' || typeof localStorage === 'undefined') return;
     const p = location.pathname;
     const defs = [
-      { match: '/apps/drawing3d/perovskite', href: '/apps/drawing3d/perovskite/', label: '钙钛矿晶体三维', group: '科研工具' },
-      { match: '/apps/drawing3d/molecule', href: '/apps/drawing3d/molecule/', label: '三维分子与碳纳米球', group: '科研工具' },
-      { match: '/apps/nk', href: '/apps/nk/', label: '材料折射率库', group: '科研工具' },
-      { match: '/apps/perovskite-db', href: '/apps/perovskite-db/', label: '钙钛矿叠层文献库', group: '科研工具' },
-      { match: '/apps/research-toolkit', href: '/apps/research-toolkit/', label: '论文工作台', group: '科研工具' },
-      { match: '/apps/formula', href: '/apps/formula/', label: 'AI 公式识别', group: '科研工具' },
-      { match: '/apps/optics', href: '/apps/optics/', label: '光学模型工作台', group: '科研工具' },
-      { match: '/apps/spectral', href: '/apps/spectral/', label: 'NREL 光谱分析', group: '科研工具' },
-      { match: '/apps/solar', href: '/apps/solar/', label: '太阳辐照量查询', group: '科研工具' },
-      { match: '/apps/jv', href: '/apps/jv/', label: '光态 J-V 曲线拟合', group: '科研工具' },
-      { match: '/apps/hadamard', href: '/apps/hadamard/', label: 'Hadamard-SPI', group: '科研工具' },
       { match: '/apps/file-receiver/meeting', href: '/apps/file-receiver/meeting', label: '腾讯会议预约', group: '常用服务' },
       { match: '/apps/file-receiver/dashboard', href: '/apps/file-receiver/dashboard', label: '邮件验证码获取', group: '常用服务' },
       { match: '/secretary', href: '/secretary', label: '小奥同学秘书', group: '常用服务' },
-      { match: '/ai-hub', href: '/ai-hub', label: 'AI 情报', group: '常用服务' },
       { match: '/meeting', href: '/apps/file-receiver/meeting', label: '腾讯会议预约', group: '常用服务' },
       { match: '/dashboard', href: '/apps/file-receiver/dashboard', label: '邮件验证码获取', group: '常用服务' },
     ];
@@ -155,24 +104,13 @@
     const biz = onPortal ? '/apps/file-receiver' : '';
     const isAdminVisible = Boolean(document.querySelector?.('a[href*="/admin"]'));
     const items = [
+      ...(document.querySelector('a[href="/assistant"]') ? [{ label: '小奥同学', desc: '网页对话与成员邀请', href: '/assistant', keys: 'assistant 小奥', tag: '常用' }] : []),
+      ...(document.querySelector('a[href^="/secretary"]') ? [{ label: '智能秘书', desc: '备忘与提醒', href: '/secretary', keys: 'secretary 提醒', tag: '常用' }] : []),
       { label: '邮件验证码获取', desc: '选择可用邮箱并一键提取复制验证码', href: biz + '/dashboard', keys: 'mail email 邮件 验证码 extract', tag: '常用' },
       { label: '腾讯会议预约', desc: '查看空闲时段、预约会议与导出日历', href: biz + '/meeting', keys: 'meeting 会议 预约 腾讯 ics', tag: '常用' },
       { label: '我的预约列表', desc: '查看、再次预约或取消个人会议', href: biz + '/meeting#my-meetings', keys: 'meeting list 预约列表 记录', tag: '常用' },
-      { label: 'AI 情报', desc: '精选 AI 动态、热点综述、模型榜与重置监控', href: '/ai-hub', keys: 'ai hub 情报 热点 模型榜 重置 antigravity news', tag: '常用' },
       { label: '个人中心', desc: '账号资料、密码管理、个人绑定与邀请码流转', href: biz + '/account', keys: 'account profile password 个人中心 密码 绑定 邀请码', tag: '常用' },
       ...(isAdminVisible ? [{ label: '成员与团队管理', desc: '管理账号权限、团队归属与可用邮箱', href: '/admin/members', keys: 'admin member team 成员 团队 权限', tag: '管理' }] : []),
-      { label: '材料折射率数据库', desc: 'n/k 曲线对比、波段缩放与波长插值', href: portalOrigin + '/apps/nk/', keys: 'nk refractive 折射率 材料 光学', tag: '科研' },
-      { label: '钙钛矿叠层仿真文献库', desc: '50 篇核验文献、112 条定量指标与综述报告', href: portalOrigin + '/apps/perovskite-db/', keys: 'perovskite tandem simulation 钙钛矿 叠层 文献 数据库 综述', tag: '科研' },
-      { label: '论文工作台 · 论文投稿检查', desc: 'DOCX 参考文献、公式、缩写与斜体离线检查', href: portalOrigin + '/apps/research-toolkit/#/paper-check', keys: 'paper check docx csl 论文 检查 文献 缩写 公式', tag: '科研' },
-      { label: '论文工作台 · 科研配色箱', desc: '20 套学术配色、色盲模拟与多语言代码导出', href: portalOrigin + '/apps/research-toolkit/#/palettes', keys: 'palette color 配色 色盲 hex python matlab', tag: '科研' },
-      { label: '三维分子与碳纳米球', desc: '分子结构绘制、预置快载与 PNG 导出', href: portalOrigin + '/apps/drawing3d/molecule/', keys: '3d molecule smiles c60 三维 分子 纳米球', tag: '科研' },
-      { label: '钙钛矿晶体三维', desc: 'ABX3 钙钛矿晶胞建模与高清导出', href: portalOrigin + '/apps/drawing3d/perovskite/', keys: 'perovskite crystal 钙钛矿 晶体 3d', tag: '科研' },
-      { label: 'AI 公式图片识别', desc: '上传公式截图转 LaTeX / Word 公式', href: portalOrigin + '/apps/formula/', keys: 'formula ocr latex 公式 识别', tag: '科研' },
-      { label: '光学模型工作台', desc: 'TMM / RCWA 多层膜光学仿真', href: portalOrigin + '/apps/optics/', keys: 'optics tmm rcwa 光学 仿真', tag: '科研' },
-      { label: 'NREL 光谱分析', desc: '内置城市光谱与 CV 分析对比', href: portalOrigin + '/apps/spectral/', keys: 'spectral nrel 光谱 分析', tag: '科研' },
-      { label: '太阳辐照量查询', desc: '经纬度太阳光谱与辐照统计', href: portalOrigin + '/apps/solar/', keys: 'solar 太阳 辐照 光伏', tag: '科研' },
-      { label: '光态 J-V 曲线拟合', desc: '双二极管 J-V 拟合与参数导出', href: portalOrigin + '/apps/jv/', keys: 'jv solar cell 拟合 曲线', tag: '科研' },
-      { label: 'Hadamard-SPI', desc: '单像素压缩感知成像重建', href: portalOrigin + '/apps/hadamard/', keys: 'hadamard spi 单像素 成像', tag: '科研' },
       { label: '工作台首页', desc: '返回工作台总览与最近工具', href: portalOrigin + '/', keys: 'home portal 首页 工作台', tag: '导航' },
     ];
     if (!document.querySelector('[data-cmd-palette-trigger]')) {
@@ -308,7 +246,6 @@
     });
   }
   function controls() {
-    injectPortalQuickBar();
     if (!document.querySelector('[data-site-theme-toggle]')) {
       const button = document.createElement('button');
       button.type = 'button'; button.dataset.siteThemeToggle = '';
